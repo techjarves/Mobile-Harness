@@ -5846,6 +5846,12 @@ private fun FileViewerScreen(
                                     color = codeText,
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                visualTransformation = remember(fileName, darkTheme) {
+                                    codeHighlightTransformation(
+                                        CodeLanguage.fromFileName(fileName),
+                                        if (darkTheme) CodePalette.Dark else CodePalette.Light,
+                                    )
+                                },
                             )
                         }
                     }
@@ -5866,6 +5872,16 @@ private fun FileViewerScreen(
                     LaunchedEffect(file.path, targetIndex) {
                         if (targetIndex != null) codeListState.scrollToItem(targetIndex)
                     }
+                    val lines = remember(file.content) { file.content.lines() }
+                    val highlightedLines = remember(file.content, fileName, darkTheme) {
+                        runCatching {
+                            highlightCode(
+                                lines,
+                                CodeLanguage.fromFileName(fileName),
+                                if (darkTheme) CodePalette.Dark else CodePalette.Light,
+                            )
+                        }.getOrNull()
+                    }
                     LazyColumn(
                         state = codeListState,
                         contentPadding = PaddingValues(0.dp),
@@ -5873,7 +5889,6 @@ private fun FileViewerScreen(
                             .fillMaxSize()
                             .background(codeBackground),
                     ) {
-                        val lines = file.content.lines()
                         items(lines.size) { idx ->
                             val isTargetLine = idx == targetIndex
                             Row(
@@ -5894,7 +5909,7 @@ private fun FileViewerScreen(
                                     textAlign = TextAlign.End,
                                 )
                                 Text(
-                                    text = lines[idx],
+                                    text = highlightedLines?.getOrNull(idx) ?: AnnotatedString(lines[idx]),
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(end = 12.dp),
