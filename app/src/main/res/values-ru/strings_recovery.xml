@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Mobile Harness не удалось запустить</string>
+    <string name="recovery_body">Приложение несколько раз закрылось или зависло при запуске. Ваши проекты, файлы, API-ключи и среда Linux остались на телефоне.</string>
+    <string name="recovery_try_again">Повторить</string>
+    <string name="recovery_hide_chats">Запустить без истории чатов</string>
+    <string name="recovery_hide_chats_help">Перемещает сохранённые чаты в папку восстановления внутри приложения (ничего не удаляется). Используйте, если после «Повторить» приложение всё ещё не запускается.</string>
+    <string name="recovery_chats_moved">История чатов перемещена в %1$s</string>
+    <string name="recovery_chats_nothing">Нет истории чатов для перемещения</string>
+    <string name="recovery_copy_details">Скопировать сведения об ошибке</string>
+    <string name="recovery_copied">Сведения скопированы. Вставьте их в issue на GitHub.</string>
+</resources>

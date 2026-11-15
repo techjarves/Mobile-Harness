@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">لم يبدأ Mobile Harness بشكل صحيح</string>
+    <string name="recovery_body">أُغلق التطبيق أو توقف عدة مرات أثناء التشغيل. مشاريعك وملفاتك ومفاتيح API وبيئة Linux ما زالت على هذا الهاتف.</string>
+    <string name="recovery_try_again">إعادة المحاولة</string>
+    <string name="recovery_hide_chats">البدء دون سجل المحادثات</string>
+    <string name="recovery_hide_chats_help">ينقل المحادثات المحفوظة إلى مجلد استرداد داخل التطبيق (لا يُحذف أي شيء). استخدمه إذا استمر الفشل بعد إعادة المحاولة.</string>
+    <string name="recovery_chats_moved">نُقل سجل المحادثات إلى %1$s</string>
+    <string name="recovery_chats_nothing">لا يوجد سجل محادثات لنقله</string>
+    <string name="recovery_copy_details">نسخ تفاصيل الخطأ</string>
+    <string name="recovery_copied">نُسخت تفاصيل الخطأ. الصقها في issue على GitHub.</string>
+</resources>

@@ -5,5 +5,7 @@
         <item name="android:statusBarColor">#0B0E14</item>
         <item name="android:navigationBarColor">#0B0E14</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <!-- A dark window instead of plain white while the first frame loads. -->
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

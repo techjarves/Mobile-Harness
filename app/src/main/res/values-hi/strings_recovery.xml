@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Mobile Harness ठीक से शुरू नहीं हुआ</string>
+    <string name="recovery_body">शुरू होते समय ऐप कई बार बंद हुआ या अटक गया। आपके प्रोजेक्ट, फ़ाइलें, API कुंजियाँ और Linux रनटाइम फ़ोन पर सुरक्षित हैं।</string>
+    <string name="recovery_try_again">फिर से कोशिश करें</string>
+    <string name="recovery_hide_chats">चैट इतिहास के बिना शुरू करें</string>
+    <string name="recovery_hide_chats_help">सहेजी गई चैट को ऐप के अंदर एक रिकवरी फ़ोल्डर में ले जाता है (कुछ भी हटाया नहीं जाता)। अगर फिर से कोशिश करने के बाद भी ऐप न चले तो इसका उपयोग करें।</string>
+    <string name="recovery_chats_moved">चैट इतिहास %1$s में ले जाया गया</string>
+    <string name="recovery_chats_nothing">ले जाने के लिए कोई चैट इतिहास नहीं</string>
+    <string name="recovery_copy_details">त्रुटि विवरण कॉपी करें</string>
+    <string name="recovery_copied">त्रुटि विवरण कॉपी हो गया। इसे GitHub issue में पेस्ट करें।</string>
+</resources>

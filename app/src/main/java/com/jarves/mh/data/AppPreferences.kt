@@ -326,10 +326,11 @@ class AppPreferences(private val context: Context) {
     fun loadProjects(): List<Project> {
         val raw = preferences.getString("projects_json", null) ?: return emptyList()
         var needsSave = false
+        var droppedEntries = false
         val list = runCatching {
             val arr = JSONArray(raw)
             val usedSlugs = mutableSetOf<String>()
-            (0 until arr.length()).map { i ->
+            (0 until arr.length()).mapNotNull { i -> runCatching {
                 val obj = arr.getJSONObject(i)
                 val id = obj.getString("id")
                 val name = obj.getString("name")
@@ -375,10 +376,18 @@ class AppPreferences(private val context: Context) {
                         runCatching { AndroidTemplate.valueOf(it) }.getOrNull()
                     },
                 )
-            }
-        }.getOrDefault(emptyList())
+            }.onFailure { droppedEntries = true }.getOrNull() }
+        }.getOrElse {
+            droppedEntries = true
+            emptyList()
+        }
 
-        if (needsSave && list.isNotEmpty()) {
+        if (droppedEntries) {
+            // Keep the unreadable original so a later save can never silently destroy it.
+            preferences.edit().putString("projects_json_corrupt_backup", raw).apply()
+            android.util.Log.w("AppPreferences", "Skipped unreadable project entries; original kept as backup")
+        }
+        if (needsSave && list.isNotEmpty() && !droppedEntries) {
             saveProjects(list)
         }
         return list
@@ -404,18 +413,26 @@ class AppPreferences(private val context: Context) {
         val projectDir = File(chatsDir, projectId).also { it.mkdirs() }
         val index = File(projectDir, "index.json")
         if (index.exists()) {
-            return runCatching {
+            val parsed = runCatching {
                 val arr = JSONArray(index.readText())
-                (0 until arr.length()).map { i ->
-                    val obj = arr.getJSONObject(i)
-                    ProjectChat(
-                        id = obj.getString("id"),
-                        title = obj.optString("title", "Chat"),
-                        createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
-                        updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis()),
-                    )
+                (0 until arr.length()).mapNotNull { i ->
+                    runCatching {
+                        val obj = arr.getJSONObject(i)
+                        ProjectChat(
+                            id = obj.getString("id"),
+                            title = obj.optString("title", "Chat"),
+                            createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
+                            updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis()),
+                        )
+                    }.getOrNull()
                 }.sortedByDescending { it.updatedAtMillis }
-            }.getOrDefault(emptyList())
+            }.getOrNull()
+            if (parsed != null) return parsed
+            // The index is unreadable: rebuild it from the chat files so conversations are not lost.
+            runCatching { index.copyTo(File(projectDir, "index.json.corrupt-${System.currentTimeMillis()}")) }
+            val rebuilt = rebuildChatIndex(projectDir)
+            saveProjectChats(projectId, rebuilt)
+            return rebuilt
         }
 
         // Migrate the original one-file-per-project conversation without losing it.
@@ -431,6 +448,31 @@ class AppPreferences(private val context: Context) {
         saveProjectChats(projectId, listOf(chat))
         if (legacyMessages.isNotEmpty()) saveMessages(projectId, chat.id, legacyMessages)
         return listOf(chat)
+    }
+
+    private fun rebuildChatIndex(projectDir: File): List<ProjectChat> =
+        projectDir.listFiles { file ->
+            file.isFile && file.name.endsWith(".json") && file.name != "index.json" && !file.name.startsWith(".")
+        }.orEmpty().map { file ->
+            val id = file.name.removeSuffix(".json")
+            val firstUserText = loadLegacyMessages(file).firstOrNull { it.fromUser }?.text
+            ProjectChat(
+                id = id,
+                title = firstUserText?.toChatTitle() ?: "Recovered chat",
+                createdAtMillis = file.lastModified(),
+                updatedAtMillis = file.lastModified(),
+            )
+        }.sortedByDescending { it.updatedAtMillis }
+
+    /** True when the project has at least one chat transcript file with content, without parsing it. */
+    fun hasChatContent(projectId: String): Boolean {
+        val projectDir = File(chatsDir, projectId)
+        val legacy = File(chatsDir, "$projectId.json")
+        if (legacy.isFile && legacy.length() > 2) return true
+        return projectDir.listFiles { file ->
+            file.isFile && file.name.endsWith(".json") && file.name != "index.json" &&
+                !file.name.startsWith(".") && file.length() > 2
+        }?.isNotEmpty() == true
     }
 
     @Synchronized
@@ -490,7 +532,7 @@ class AppPreferences(private val context: Context) {
         if (!file.exists()) return emptyList()
         return runCatching {
             val arr = JSONArray(file.readText())
-            (0 until arr.length()).map { i ->
+            (0 until arr.length()).mapNotNull { i -> runCatching {
                 val obj = arr.getJSONObject(i)
                 ChatMessage(
                     id = obj.getString("id"),
@@ -529,8 +571,12 @@ class AppPreferences(private val context: Context) {
                         }
                     }.orEmpty(),
                 )
-            }
-        }.getOrDefault(emptyList())
+            }.getOrNull() }
+        }.getOrElse {
+            // Keep a copy before a later save overwrites the unreadable transcript.
+            runCatching { file.copyTo(File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")) }
+            emptyList()
+        }
     }
 
     private fun String.toChatTitle(): String {

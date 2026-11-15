@@ -177,7 +177,9 @@ class ApiKeyVault(context: Context) {
         if (!preferences.contains("$providerId.value")) return emptyList()
         val legacySecret = getEncrypted(providerId) ?: return emptyList()
         val legacy = ApiKeyInfo("legacy", "Primary", true)
-        putEncrypted(secretKey(providerId, legacy.id), legacySecret)
+        // A Keystore failure here runs during app start-up; never let it crash the app (#85).
+        runCatching { putEncrypted(secretKey(providerId, legacy.id), legacySecret) }
+            .onFailure { return emptyList() }
         savePool(providerId, listOf(legacy))
         setActiveId(providerId, legacy.id)
         return listOf(legacy)

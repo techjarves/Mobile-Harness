@@ -633,30 +633,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(provider = testProvider) }
         }
 
-        val loadedProjects = preferences.loadProjects()
-        val cleanedProjects = loadedProjects.filter { project ->
-            if (project.kind == ProjectKind.QUICK_PROJECT) {
-                val chats = preferences.loadProjectChats(project.id)
-                val userMessages = chats.sumOf { preferences.loadMessages(project.id, it.id).count { m -> m.fromUser } }
-                val workspaceDir = File(application.filesDir, "workspaces/${project.id}")
-                val userFiles = if (workspaceDir.isDirectory) {
-                    workspaceDir.walkTopDown().filter { file ->
-                        file.isFile && !file.name.startsWith(".claude") && file.name != ".pocket-dev-stacks.json"
-                    }.count()
-                } else 0
-                val keep = userMessages > 0 || userFiles > 0
-                if (!keep) {
-                    workspaceDir.deleteRecursively()
-                    terminalHistoryFile(project.id).delete()
-                    preferences.deleteProjectChats(project.id)
+        // Remove empty quick projects in the background. Reading every transcript and walking
+        // every workspace on the main thread froze startup on a white screen for large projects (#85).
+        viewModelScope.launch(Dispatchers.IO) {
+            val removedIds = runCatching {
+                preferences.loadProjects().filter { project ->
+                    project.kind == ProjectKind.QUICK_PROJECT && isEmptyQuickProject(project.id)
+                }.map { it.id }.toSet()
+            }.getOrDefault(emptySet())
+            if (removedIds.isEmpty()) return@launch
+            withContext(Dispatchers.Main) {
+                val openIds = setOfNotNull(_state.value.activeProject?.id)
+                val toRemove = removedIds - openIds
+                if (toRemove.isEmpty()) return@withContext
+                _state.update { current -> current.copy(projects = current.projects.filterNot { it.id in toRemove }) }
+                preferences.saveProjects(_state.value.projects)
+                withContext(Dispatchers.IO) {
+                    toRemove.forEach { id ->
+                        File(application.filesDir, "workspaces/$id").deleteRecursively()
+                        terminalHistoryFile(id).delete()
+                        preferences.deleteProjectChats(id)
+                    }
                 }
-                keep
-            } else true
+            }
         }
-        if (cleanedProjects.size != loadedProjects.size) {
-            preferences.saveProjects(cleanedProjects)
-            _state.update { it.copy(projects = cleanedProjects) }
-        }
+    }
+
+    /** Cheap check: stops at the first chat transcript or user file instead of scanning everything. */
+    private fun isEmptyQuickProject(projectId: String): Boolean {
+        if (preferences.hasChatContent(projectId)) return false
+        val workspaceDir = File(getApplication<Application>().filesDir, "workspaces/$projectId")
+        if (!workspaceDir.isDirectory) return true
+        return workspaceDir.walkTopDown().none { file ->
+                file.isFile && !file.name.startsWith(".claude") && file.name != ".pocket-dev-stacks.json"
+            }
     }
 
     val state: StateFlow<AppUiState> = _state.asStateFlow()

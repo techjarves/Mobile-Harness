@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Το Mobile Harness δεν ξεκίνησε σωστά</string>
+    <string name="recovery_body">Η εφαρμογή έκλεισε ή πάγωσε αρκετές φορές κατά την εκκίνηση. Τα έργα, τα αρχεία, τα κλειδιά API και το περιβάλλον Linux παραμένουν στο τηλέφωνο.</string>
+    <string name="recovery_try_again">Δοκιμή ξανά</string>
+    <string name="recovery_hide_chats">Εκκίνηση χωρίς ιστορικό συνομιλιών</string>
+    <string name="recovery_hide_chats_help">Μετακινεί τις αποθηκευμένες συνομιλίες σε φάκελο ανάκτησης μέσα στην εφαρμογή (δεν διαγράφεται τίποτα). Χρησιμοποιήστε το αν η εφαρμογή συνεχίζει να αποτυγχάνει.</string>
+    <string name="recovery_chats_moved">Το ιστορικό συνομιλιών μετακινήθηκε στο %1$s</string>
+    <string name="recovery_chats_nothing">Δεν υπάρχει ιστορικό συνομιλιών για μετακίνηση</string>
+    <string name="recovery_copy_details">Αντιγραφή λεπτομερειών σφάλματος</string>
+    <string name="recovery_copied">Οι λεπτομέρειες αντιγράφηκαν. Επικολλήστε τις σε ένα issue στο GitHub.</string>
+</resources>

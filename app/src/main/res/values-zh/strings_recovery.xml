@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Mobile Harness 未能正常启动</string>
+    <string name="recovery_body">应用在启动时多次关闭或卡住。你的项目、文件、API 密钥和 Linux 运行环境仍保留在手机上。</string>
+    <string name="recovery_try_again">重试</string>
+    <string name="recovery_hide_chats">不加载聊天记录启动</string>
+    <string name="recovery_hide_chats_help">将已保存的聊天记录移到应用内的恢复文件夹（不会删除任何内容）。如果重试后仍然失败，请使用此选项。</string>
+    <string name="recovery_chats_moved">聊天记录已移至 %1$s</string>
+    <string name="recovery_chats_nothing">没有可移动的聊天记录</string>
+    <string name="recovery_copy_details">复制错误详情</string>
+    <string name="recovery_copied">错误详情已复制，请粘贴到 GitHub issue 中。</string>
+</resources>

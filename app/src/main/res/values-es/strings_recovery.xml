@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_title">Mobile Harness no se inició correctamente</string>
+    <string name="recovery_body">La app se cerró o se bloqueó varias veces al iniciar. Tus proyectos, archivos, claves API y el entorno Linux siguen en este teléfono.</string>
+    <string name="recovery_try_again">Reintentar</string>
+    <string name="recovery_hide_chats">Iniciar sin historial de chats</string>
+    <string name="recovery_hide_chats_help">Mueve los chats guardados a una carpeta de recuperación dentro de la app (no se borra nada). Úsalo si la app sigue fallando tras Reintentar.</string>
+    <string name="recovery_chats_moved">Historial de chats movido a %1$s</string>
+    <string name="recovery_chats_nothing">No hay historial de chats para mover</string>
+    <string name="recovery_copy_details">Copiar detalles del error</string>
+    <string name="recovery_copied">Detalles copiados. Pégalos en un issue de GitHub.</string>
+</resources>
