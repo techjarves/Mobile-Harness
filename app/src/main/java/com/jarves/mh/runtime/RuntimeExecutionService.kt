@@ -22,6 +22,7 @@ internal object RuntimeTaskController {
 
 class RuntimeExecutionService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
     // Resolved lazily: string resources are not reachable before the Service is attached.
     private var projectNameOverride: String? = null
     private var notificationTitleOverride: String? = null
@@ -140,13 +141,35 @@ class RuntimeExecutionService : Service() {
     )
 
     private fun acquireWakeLock() {
+        acquireWifiLock()
         if (wakeLock?.isHeld == true) return
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "com.jarves.mh:active-coding-task")
             .apply { acquire(MAX_WAKE_LOCK_MS) }
     }
 
+    /**
+     * Many phones power Wi-Fi down shortly after the screen turns off, which cuts long model
+     * streams mid-task (#57, #89). Hold a Wi-Fi lock only while a coding task runs.
+     */
+    private fun acquireWifiLock() {
+        if (wifiLock?.isHeld == true) return
+        wifiLock = runCatching {
+            val wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            @Suppress("DEPRECATION")
+            val mode = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            } else {
+                android.net.wifi.WifiManager.WIFI_MODE_FULL
+            }
+            wifi?.createWifiLock(mode, "com.jarves.mh:active-coding-task")
+                ?.apply { setReferenceCounted(false); acquire() }
+        }.getOrNull()
+    }
+
     private fun releaseWakeLock() {
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        wifiLock = null
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
     }
