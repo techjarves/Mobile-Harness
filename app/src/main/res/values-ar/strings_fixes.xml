@@ -11,4 +11,11 @@
     <string name="git_push_started">جارٍ الإيداع والدفع… راجع الطرفية لمتابعة التقدم</string>
     <string name="git_push_done">تم دفع التغييرات</string>
     <string name="git_push_failed">فشل الدفع. راجع مخرجات الطرفية.</string>
+    <string name="mcp_title">خوادم MCP</string>
+    <string name="mcp_none">لا شيء. أضف أدواتك الخاصة لـ Claude Code.</string>
+    <string name="mcp_count">تم إعداد %1$d: %2$s</string>
+    <string name="mcp_help">الصق إعداد MCP الخاص بـ Claude Code (نفس JSON الموجود في ‎.mcp.json). تعمل الخوادم داخل بيئة Linux الخاصة، لذا يجب تثبيت أوامرها (مثل npx أو uvx) هناك. يُطبَّق على مهام Claude Code الجديدة.</string>
+    <string name="mcp_invalid_json">هذا ليس إعداد MCP صالحًا. يحتاج كل خادم إلى \"command\" أو \"url\".</string>
+    <string name="mcp_saved">تم حفظ خوادم MCP</string>
+    <string name="mcp_clear">إزالة الكل</string>
 </resources>

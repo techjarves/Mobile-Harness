@@ -56,6 +56,11 @@ class AppPreferences(private val context: Context) {
         get() = preferences.getString("agent_antigravity_effort", "high") ?: "high"
         set(value) { preferences.edit().putString("agent_antigravity_effort", value).apply() }
 
+    /** Raw MCP server configuration ({"mcpServers": {...}}) passed to Claude Code (#78). */
+    var mcpServersJson: String
+        get() = preferences.getString("agent_mcp_servers_json", "").orEmpty()
+        set(value) { preferences.edit().putString("agent_mcp_servers_json", value).apply() }
+
     /** Models the signed-in account offered on the last `agy models` run, in agy's order. */
     var antigravityModels: List<String>
         get() = preferences.getString("agent_antigravity_models", "").orEmpty()

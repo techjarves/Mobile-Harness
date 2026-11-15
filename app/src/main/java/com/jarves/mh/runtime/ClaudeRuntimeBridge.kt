@@ -69,6 +69,8 @@ internal object ProviderRuntimeErrorDetector {
 
 class ClaudeRuntimeBridge(
     private val context: Context,
+    /** Custom MCP servers ({"mcpServers": {...}}) from Settings; blank for none (#78). */
+    private val mcpConfig: () -> String = { "" },
     private val secretFor: (ProviderProfile) -> String?,
 ) : RuntimeBridge {
     private val installer = RuntimeInstaller(context)
@@ -178,6 +180,10 @@ class ClaudeRuntimeBridge(
                 add(launch.environment["ANTHROPIC_MODEL"] ?: provider.model)
                 add("--max-turns")
                 add("25")
+                writeMcpConfig(installed.rootfs)?.let { guestPath ->
+                    add("--mcp-config")
+                    add(guestPath)
+                }
             }
             Log.d("ClaudeBridge", "Launching command: $command")
             val process = installer.process(
@@ -582,6 +588,21 @@ class ClaudeRuntimeBridge(
                 terminateActiveProcessGracefully()
             }
         }
+    }
+
+    /** Writes the user's MCP servers into the guest and returns the guest path, or null. */
+    private fun writeMcpConfig(rootfs: java.io.File): String? {
+        val config = runCatching { mcpConfig() }.getOrDefault("").trim()
+        val file = java.io.File(rootfs, MCP_CONFIG_GUEST_PATH.removePrefix("/"))
+        if (config.isEmpty()) {
+            file.delete()
+            return null
+        }
+        return runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(config)
+            MCP_CONFIG_GUEST_PATH
+        }.getOrNull()
     }
 
     private suspend fun emitReasoningSummary(
@@ -1131,3 +1152,5 @@ class ClaudeRuntimeBridge(
         )
     }
 }
+
+internal const val MCP_CONFIG_GUEST_PATH = "/root/.mobile-harness/mcp.json"

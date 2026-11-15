@@ -2575,6 +2575,7 @@ private fun RootScreenHost(
                     onRefreshAntigravityModels = viewModel::refreshAntigravityModels,
                     onSetAntigravityModel = viewModel::setAntigravityModel,
                     onSetAntigravityEffort = viewModel::setAntigravityEffort,
+                    onSaveMcpServers = viewModel::saveMcpServersJson,
                 )
                 RootScreen.SETTINGS -> SettingsScreen(
                     state = state,

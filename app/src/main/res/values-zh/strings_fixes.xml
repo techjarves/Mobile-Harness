@@ -11,4 +11,11 @@
     <string name="git_push_started">正在提交并推送…可在终端查看进度</string>
     <string name="git_push_done">更改已推送</string>
     <string name="git_push_failed">推送失败，请查看终端输出。</string>
+    <string name="mcp_title">MCP 服务器</string>
+    <string name="mcp_none">无。为 Claude Code 添加你自己的工具。</string>
+    <string name="mcp_count">已配置 %1$d 个：%2$s</string>
+    <string name="mcp_help">粘贴 Claude Code 的 MCP 配置（与 .mcp.json 相同的 JSON）。服务器在私有 Linux 环境中运行，因此其命令（例如 npx 或 uvx）必须已安装在其中。对新的 Claude Code 任务生效。</string>
+    <string name="mcp_invalid_json">这不是有效的 MCP 配置。每个服务器都需要 \"command\" 或 \"url\"。</string>
+    <string name="mcp_saved">MCP 服务器已保存</string>
+    <string name="mcp_clear">全部移除</string>
 </resources>

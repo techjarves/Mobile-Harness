@@ -11,4 +11,11 @@
     <string name="git_push_started">कमिट और पुश हो रहा है… प्रगति टर्मिनल में देखें</string>
     <string name="git_push_done">बदलाव पुश हो गए</string>
     <string name="git_push_failed">पुश विफल रहा। टर्मिनल आउटपुट देखें।</string>
+    <string name="mcp_title">MCP सर्वर</string>
+    <string name="mcp_none">कोई नहीं। Claude Code के लिए अपने टूल जोड़ें।</string>
+    <string name="mcp_count">%1$d कॉन्फ़िगर: %2$s</string>
+    <string name="mcp_help">Claude Code का MCP कॉन्फ़िग पेस्ट करें (.mcp.json वाला JSON)। सर्वर निजी Linux परिवेश में चलते हैं, इसलिए उनके कमांड (जैसे npx या uvx) वहाँ इंस्टॉल होने चाहिए। नए Claude Code कार्यों पर लागू होता है।</string>
+    <string name="mcp_invalid_json">यह मान्य MCP कॉन्फ़िग नहीं है। हर सर्वर को \"command\" या \"url\" चाहिए।</string>
+    <string name="mcp_saved">MCP सर्वर सहेजे गए</string>
+    <string name="mcp_clear">सभी हटाएँ</string>
 </resources>

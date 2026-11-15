@@ -318,6 +318,8 @@ data class AppUiState(
     val androidProjectDetected: Boolean = false,
     /** The open project's workspace is a Git repository (has a .git folder). */
     val activeProjectIsGitRepo: Boolean = false,
+    /** Custom MCP servers for Claude Code, as the user typed them. */
+    val mcpServersJson: String = "",
     val filesLoading: Boolean = false,
     val diagnostics: DeveloperDiagnostics = DeveloperDiagnostics(),
     val openedFile: OpenedFileState? = null,
@@ -418,7 +420,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val vault = ApiKeyVault(application)
     private val preferences = AppPreferences(application)
-    private val claudeRuntime = ClaudeRuntimeBridge(application) { profile -> vault.get(profile.kind.name) }
+    private val claudeRuntime = ClaudeRuntimeBridge(
+        application,
+        mcpConfig = { preferences.mcpServersJson },
+    ) { profile -> vault.get(profile.kind.name) }
     private val dshRuntime = DshRuntimeBridge(application) { profile -> vault.get(profile.kind.name) }
     private val installer = RuntimeInstaller(application)
     private val antigravityRuntime = AntigravityRuntimeBridge(
@@ -502,6 +507,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ),
             antigravityModel = preferences.antigravityModel,
             antigravityModels = preferences.antigravityModels,
+            mcpServersJson = preferences.mcpServersJson,
             antigravityEffort = preferences.antigravityEffort,
             themeMode = runCatching { com.jarves.mh.ui.theme.AppThemeMode.valueOf(preferences.themeMode.uppercase()) }
                 .getOrDefault(com.jarves.mh.ui.theme.AppThemeMode.DARK),
@@ -2770,6 +2776,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** Saves custom MCP servers for Claude Code. Returns an error message, or null when saved. */
+    fun saveMcpServersJson(text: String): String? {
+        val trimmed = text.trim()
+        val normalized = if (trimmed.isEmpty()) "" else normalizeMcpConfig(trimmed)
+            ?: return str(R.string.mcp_invalid_json)
+        preferences.mcpServersJson = normalized
+        _state.update { it.copy(mcpServersJson = normalized, toastMessage = str(R.string.mcp_saved)) }
+        return null
     }
 
     /** Refreshes the account's Antigravity models at most once a day in the background. */
@@ -5578,3 +5594,22 @@ internal fun gitCommitAndPushScript(message: String, ghPath: String): String {
         GIT_TERMINAL_PROMPT=0 git push -u origin HEAD
     """.trimIndent() + "\n"
 }
+
+/**
+ * Accepts either Claude Code's {"mcpServers": {...}} file or a bare {"name": {...}} map of
+ * servers and returns the canonical, pretty-printed file, or null when it is not usable.
+ */
+internal fun normalizeMcpConfig(text: String): String? = runCatching {
+    val root = JSONObject(text)
+    val servers = root.optJSONObject("mcpServers") ?: root
+    if (servers.length() == 0) return@runCatching null
+    val keys = servers.keys().asSequence().toList()
+    keys.forEach { name ->
+        val server = servers.optJSONObject(name) ?: return@runCatching null
+        val hasCommand = server.optString("command").isNotBlank()
+        val hasUrl = server.optString("url").isNotBlank()
+        if (!hasCommand && !hasUrl) return@runCatching null
+    }
+    JSONObject().put("mcpServers", servers).toString(2)
+}.getOrNull()
+

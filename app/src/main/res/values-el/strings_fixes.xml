@@ -11,4 +11,11 @@
     <string name="git_push_started">Commit και push σε εξέλιξη… δείτε την πρόοδο στο τερματικό</string>
     <string name="git_push_done">Οι αλλαγές στάλθηκαν</string>
     <string name="git_push_failed">Το push απέτυχε. Ελέγξτε την έξοδο του τερματικού.</string>
+    <string name="mcp_title">Διακομιστές MCP</string>
+    <string name="mcp_none">Κανένας. Προσθέστε δικά σας εργαλεία για το Claude Code.</string>
+    <string name="mcp_count">%1$d ρυθμισμένοι: %2$s</string>
+    <string name="mcp_help">Επικολλήστε μια ρύθμιση MCP του Claude Code (το ίδιο JSON με το .mcp.json). Οι διακομιστές τρέχουν μέσα στο ιδιωτικό περιβάλλον Linux, οπότε οι εντολές τους (π.χ. npx ή uvx) πρέπει να είναι εγκατεστημένες εκεί. Ισχύει για νέες εργασίες Claude Code.</string>
+    <string name="mcp_invalid_json">Αυτή δεν είναι έγκυρη ρύθμιση MCP. Κάθε διακομιστής χρειάζεται \"command\" ή \"url\".</string>
+    <string name="mcp_saved">Οι διακομιστές MCP αποθηκεύτηκαν</string>
+    <string name="mcp_clear">Αφαίρεση όλων</string>
 </resources>

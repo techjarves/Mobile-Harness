@@ -11,4 +11,11 @@
     <string name="git_push_started">Коммит и push… ход выполнения в терминале</string>
     <string name="git_push_done">Изменения отправлены</string>
     <string name="git_push_failed">Push не удался. Проверьте вывод терминала.</string>
+    <string name="mcp_title">MCP-серверы</string>
+    <string name="mcp_none">Нет. Добавьте свои инструменты для Claude Code.</string>
+    <string name="mcp_count">Настроено: %1$d — %2$s</string>
+    <string name="mcp_help">Вставьте конфигурацию MCP для Claude Code (тот же JSON, что и в .mcp.json). Серверы работают внутри частной среды Linux, поэтому их команды (например, npx или uvx) должны быть установлены там. Применяется к новым задачам Claude Code.</string>
+    <string name="mcp_invalid_json">Это неверная конфигурация MCP. Каждому серверу нужен \"command\" или \"url\".</string>
+    <string name="mcp_saved">MCP-серверы сохранены</string>
+    <string name="mcp_clear">Удалить все</string>
 </resources>
