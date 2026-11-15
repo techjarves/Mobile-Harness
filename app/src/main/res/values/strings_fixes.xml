@@ -2,4 +2,5 @@
 <resources>
     <string name="rt_agy_selecting_license">Selecting your Google AI license…</string>
     <string name="rt_agy_account_ineligible">Google says this account can\'t use Antigravity CLI yet: %1$s</string>
+    <string name="rt_dsh_auto_continue">The run stopped unexpectedly. Continuing the task automatically (%1$d of %2$d)…</string>
 </resources>

@@ -331,6 +331,7 @@ data class AppUiState(
     val liveProcess: List<ActivityItem> = emptyList(),
     val liveThinking: Boolean = false,
     val activeThinkingBlockId: Long? = null,
+    val lastFinishedThinkingBlockId: Long? = null,
     val taskStartedAtMillis: Long? = null,
     val taskFinishedAtMillis: Long? = null,
     val workSegmentStartedAtMillis: Long? = null,
@@ -4822,6 +4823,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 liveProcess = listOf(ActivityItem("Think", requestPlanningSummary(requestText, it.agentKind), false)),
                 liveThinking = true,
                 activeThinkingBlockId = null,
+                lastFinishedThinkingBlockId = null,
                 taskStartedAtMillis = startedAt,
                 taskFinishedAtMillis = null,
                 workSegmentStartedAtMillis = startedAt,
@@ -5124,6 +5126,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             detail = summary,
                             isComplete = event.isFinal,
                         )
+                    } else if (summary.isNotBlank() && event.blockId != current.lastFinishedThinkingBlockId) {
+                        // The block's opening frame was lost or throttled away. Show the
+                        // thinking anyway instead of dropping every update (#88).
+                        process.indices.forEach { index ->
+                            if (!process[index].isComplete) process[index] = process[index].copy(isComplete = true)
+                        }
+                        process += ActivityItem("Think", summary, event.isFinal)
+                    } else if (event.isFinal && existingIndex >= 0 && current.activeThinkingBlockId == event.blockId) {
+                        process[existingIndex] = process[existingIndex].copy(isComplete = true)
                     } else {
                         return@update current
                     }
@@ -5131,6 +5142,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         liveProcess = process,
                         liveThinking = !event.isFinal,
                         activeThinkingBlockId = if (event.isFinal) null else event.blockId,
+                        lastFinishedThinkingBlockId = if (event.isFinal) event.blockId else current.lastFinishedThinkingBlockId,
                         workSegmentStartedAtMillis = current.workSegmentStartedAtMillis ?: System.currentTimeMillis(),
                     )
                 }

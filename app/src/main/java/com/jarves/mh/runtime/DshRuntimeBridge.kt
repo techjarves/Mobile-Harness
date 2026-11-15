@@ -136,30 +136,58 @@ class DshRuntimeBridge(
             val contextPrompt = buildContextPrompt(prompt, conversationHistory, guestWorkspacePath, projectKind)
             val command = listOf("/usr/local/bin/dsh", "--profile", "sdk")
             Log.d("DshBridge", "Route: ${route.name}, Model: ${provider.model}")
-            val process = installer.process(
-                installed.proot,
-                installed.rootfs,
-                workspace,
-                environment,
-                command,
-                guestWorkspacePath = guestWorkspacePath,
-                // dsh's editor saves through an atomic temp-file rename. PRoot's
-                // hard-link emulation turns that rename into a dangling `.l2s`
-                // symlink after the temp file is removed, losing the real file.
-                emulateHardLinks = false,
-            )
-            activeProcess = process
-            if (userStopRequested) process.destroy()
-            val sdkResult = runSdkSession(
-                process = process,
-                sessionId = sessionId,
-                route = route,
-                model = provider.model.ifBlank { route.defaultModel },
-                guestWorkspacePath = guestWorkspacePath,
-                prompt = contextPrompt,
-            )
-            val exit = process.waitFor()
-            Log.d("DshBridge", "SDK process exited with code $exit")
+            val taskStartedAt = android.os.SystemClock.elapsedRealtime()
+            var attemptPrompt = contextPrompt
+            var autoContinues = 0
+            var sdkResult: DshSdkRunResult
+            var exit: Int
+            while (true) {
+                val process = installer.process(
+                    installed.proot,
+                    installed.rootfs,
+                    workspace,
+                    environment,
+                    command,
+                    guestWorkspacePath = guestWorkspacePath,
+                    // dsh's editor saves through an atomic temp-file rename. PRoot's
+                    // hard-link emulation turns that rename into a dangling `.l2s`
+                    // symlink after the temp file is removed, losing the real file.
+                    emulateHardLinks = false,
+                )
+                activeProcess = process
+                if (userStopRequested) process.destroy()
+                sdkResult = runSdkSession(
+                    process = process,
+                    sessionId = sessionId,
+                    route = route,
+                    model = provider.model.ifBlank { route.defaultModel },
+                    guestWorkspacePath = guestWorkspacePath,
+                    prompt = attemptPrompt,
+                )
+                exit = process.waitFor()
+                Log.d("DshBridge", "SDK process exited with code $exit")
+                // dsh sometimes exits in the middle of a long task without a turn end or an
+                // error (#89). Instead of making the user type "continue", resume the same
+                // task automatically a few times; files written so far are already on disk.
+                if (!shouldAutoContinueDsh(sdkResult, userStopRequested, autoContinues)) break
+                autoContinues++
+                Log.w("DshBridge", "SDK exited mid-turn (code $exit); auto-continue $autoContinues")
+                eventBus.emit(
+                    RuntimeEvent.RuntimeLog(
+                        sessionId,
+                        "DeepSeek Harness",
+                        AppStrings.get(context, R.string.rt_dsh_auto_continue, autoContinues, MAX_DSH_AUTO_CONTINUES),
+                    ),
+                )
+                attemptPrompt = buildContextPrompt(
+                    dshContinuationPrompt(prompt),
+                    conversationHistory,
+                    guestWorkspacePath,
+                    projectKind,
+                )
+                delay(DSH_AUTO_CONTINUE_DELAY_MS)
+                if (userStopRequested) break
+            }
             val changed = checkpoints.changedFiles(workspace, before)
             if (changed.isNotEmpty()) {
                 Log.d("DshBridge", "Changed files: $changed")
@@ -181,7 +209,17 @@ class DshRuntimeBridge(
                 )
             } else {
                 if (userStopRequested) throw DshSessionException("Stopped by user")
-                error(sdkResult.failure.ifBlank { "DeepSeek Harness stopped with exit code $exit" })
+                error(
+                    sdkResult.failure.ifBlank {
+                        val minutes = (android.os.SystemClock.elapsedRealtime() - taskStartedAt) / 60_000L
+                        buildString {
+                            append("DeepSeek Harness stopped unexpectedly (exit code $exit) after $minutes min without finishing the task.")
+                            if (autoContinues > 0) append(" It was resumed $autoContinues times.")
+                            sdkResult.diagnostic.takeIf(String::isNotBlank)?.let { append(" Last output: ").append(it.take(300)) }
+                            append(" Your files were kept; send \"continue\" to resume.")
+                        }
+                    },
+                )
             }
         }.onFailure { error ->
             Log.e("DshBridge", "Session failed", error)
@@ -228,6 +266,7 @@ class DshRuntimeBridge(
         var inputClosed = false
         var discardingOversizedLine = false
         var failure = ""
+        val diagnosticLines = ArrayDeque<String>()
 
         fun send(method: String, id: Int, params: JSONObject? = null) {
             val frame = JSONObject()
@@ -366,6 +405,11 @@ class DshRuntimeBridge(
             while (newline >= 0) {
                 val line = pendingOutput.substring(0, newline).trimEnd('\r')
                 pendingOutput.delete(0, newline + 1)
+                if (line.isNotBlank() && !line.trimStart().startsWith("{")) {
+                    // Keep dsh's own non-protocol output (crash text, warnings) for the error message.
+                    diagnosticLines.addLast(line.take(200))
+                    while (diagnosticLines.size > 4) diagnosticLines.removeFirst()
+                }
                 if (line.isNotBlank() && !parser.consumeDuplicateAssistantMessage(line)) {
                     handle(parser.parseLine(line))
                 }
@@ -384,7 +428,12 @@ class DshRuntimeBridge(
             if (!parser.consumeDuplicateAssistantMessage(it)) handle(parser.parseLine(it))
         }
         closeInput()
-        return DshSdkRunResult(completed = completed, failure = failure)
+        return DshSdkRunResult(
+            completed = completed,
+            failure = failure,
+            sawActivity = sawActivity,
+            diagnostic = diagnosticLines.joinToString(" | "),
+        )
     }
 
     override suspend fun respondToApproval(request: ToolRequest, approved: Boolean) {
@@ -492,7 +541,9 @@ class DshRuntimeBridge(
         // any text work so a long-running agent cannot repeatedly scan a multi-MB string.
         if (!force && now - lastThinkingUpdateAt < 400) return
         val summary = compactDshText(text, MAX_DSH_REASONING_BUFFER, MAX_DSH_REASONING_SUMMARY)
-        if (summary.isBlank()) return
+        // Always deliver the frame that opens or closes a block, even before any visible text:
+        // without the opening frame the UI ignored every later update of that block (#88).
+        if (summary.isBlank() && !startsNewBlock && !isFinal) return
         lastThinkingUpdateAt = now
         eventBus.emit(
             RuntimeEvent.ReasoningSummary(
@@ -701,7 +752,31 @@ class DshRuntimeBridge(
     }
 }
 
-private data class DshSdkRunResult(val completed: Boolean, val failure: String)
+internal data class DshSdkRunResult(
+    val completed: Boolean,
+    val failure: String,
+    val sawActivity: Boolean = false,
+    val diagnostic: String = "",
+)
+
+internal const val MAX_DSH_AUTO_CONTINUES = 3
+private const val DSH_AUTO_CONTINUE_DELAY_MS = 2_000L
+
+/** dsh's own per-read idle limit is five minutes; long reasoning on slow links outlived it (#89). */
+internal const val DSH_STREAM_IDLE_TIMEOUT_MS = 30 * 60_000L
+
+/** True when dsh worked on the task and then exited without a turn end, an error or a user stop. */
+internal fun shouldAutoContinueDsh(result: DshSdkRunResult, userStopped: Boolean, continuesSoFar: Int): Boolean =
+    !userStopped && !result.completed && result.failure.isBlank() && result.sawActivity &&
+        continuesSoFar < MAX_DSH_AUTO_CONTINUES
+
+internal fun dshContinuationPrompt(originalPrompt: String): String = buildString {
+    appendLine("Your previous run on this task stopped unexpectedly before you finished.")
+    appendLine("Continue the same task from where it stopped. First check the current state of the files in the workspace so you do not redo or duplicate finished work, then complete the remaining steps.")
+    appendLine()
+    appendLine("The original request was:")
+    append(originalPrompt)
+}
 
 /** dsh provider route resolved from our saved provider profile. */
 internal data class DshRoute(
@@ -743,6 +818,10 @@ internal fun buildDshSettings(route: DshRoute, provider: ProviderProfile): Strin
         appendLine("agent-default-model:")
         appendLine("  provider: ${route.name}")
         appendLine("  model: ${dshYamlQuote(model)}")
+        if (route.custom == null && route.name == "deepseek-official") {
+            appendLine("llm-deepseek:")
+            appendLine("  streamIdleTimeoutMs: $DSH_STREAM_IDLE_TIMEOUT_MS")
+        }
         if (route.custom != null) {
             appendLine("llm-pi-ai:")
             appendLine("  providers:")
@@ -750,6 +829,7 @@ internal fun buildDshSettings(route: DshRoute, provider: ProviderProfile): Strin
             appendLine("      apiKeyEnv: ${route.keyEnv}")
             appendLine("      api: ${route.custom.api}")
             appendLine("      baseURL: ${dshYamlQuote(route.custom.baseUrl)}")
+            appendLine("      streamIdleTimeoutMs: $DSH_STREAM_IDLE_TIMEOUT_MS")
             if (route.headers.isNotEmpty()) {
                 appendLine("      headers:")
                 route.headers.toSortedMap().forEach { (name, value) ->

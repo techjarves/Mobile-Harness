@@ -6926,8 +6926,20 @@ private fun ActivityExpandedDetail(item: ActivityItem?, detail: String) {
 }
 
 @Composable
-private fun compactActivityText(item: ActivityItem): String =
-    "${activityDisplayName(item)} · ${activityDetail(item).take(180).replace(Regex("\\s+"), " ").take(105)}"
+private fun compactActivityText(item: ActivityItem): String {
+    val detail = activityDetail(item)
+    // While a model is thinking, show the newest words: the opening of a reasoning block never
+    // changes, so showing it made live thinking look frozen until the next step (#88).
+    val shown = if (item.title == "Think" && !item.isComplete) liveTail(detail, 105)
+    else detail.take(180).replace(Regex("\\s+"), " ").take(105)
+    return "${activityDisplayName(item)} · $shown"
+}
+
+/** The last [max] characters of [text] on one line, with a leading ellipsis when cut. */
+internal fun liveTail(text: String, max: Int): String {
+    val flat = text.replace(Regex("\\s+"), " ").trim()
+    return if (flat.length <= max) flat else "…" + flat.takeLast(max - 1).trimStart()
+}
 
 @Composable
 private fun activityDetail(item: ActivityItem): String {
@@ -6942,7 +6954,7 @@ private fun activityHeadline(items: List<ActivityItem>, seconds: Long, thinking:
     val latest = items.lastOrNull()
     val thinkLabel = stringResource(R.string.ws_activity_think)
     if (latest == null) return "$thinkLabel · ${stringResource(R.string.ws_activity_analyzing_request)} · ${formatDuration(seconds)}"
-    if (thinking && latest.title == "Think") return "$thinkLabel · ${latest.detail} · ${formatDuration(seconds)}"
+    if (thinking && latest.title == "Think") return "$thinkLabel · ${liveTail(latest.detail, 100)} · ${formatDuration(seconds)}"
     val latestName = activityDisplayName(latest)
     val detail = latest.detail.take(180).replace(Regex("\\s+"), " ").trim().ifBlank { latestName }
     return "$latestName · ${detail.take(100)} · ${formatDuration(seconds)}"

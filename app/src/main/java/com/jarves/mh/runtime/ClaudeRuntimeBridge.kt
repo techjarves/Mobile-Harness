@@ -516,6 +516,8 @@ class ClaudeRuntimeBridge(
             "content_block_stop" -> {
                 if (streamedThinking.isNotBlank()) {
                     emitReasoningSummary(sessionId, streamedThinking.toString(), force = true, isFinal = true)
+                    // Otherwise every later block stop re-sent the same final thinking.
+                    streamedThinking.clear()
                 }
             }
             "assistant" -> {
@@ -589,7 +591,8 @@ class ClaudeRuntimeBridge(
         startsNewBlock: Boolean = false,
         isFinal: Boolean = false,
     ) {
-        val summary = sanitizeForDisplay(text).trim().take(2_000)
+        // Keep the newest thinking: with take() the text stopped changing after 2,000 characters (#88).
+        val summary = sanitizeForDisplay(text).trim().let { if (it.length > 2_000) "…" + it.takeLast(1_999) else it }
         if (summary.isBlank() && !startsNewBlock) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (startsNewBlock || isFinal || force || now - lastThinkingUpdateAt >= 150) {
