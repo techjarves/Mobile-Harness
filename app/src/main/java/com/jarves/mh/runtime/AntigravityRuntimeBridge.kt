@@ -646,27 +646,72 @@ class AntigravityRuntimeBridge(
 }
 
 internal fun antigravityFriendlyError(raw: String, diagnostic: String = ""): String {
-    val value = "$raw $diagnostic".replace(Regex("\\s+"), " ").trim()
+    val rawValue = raw.replace(Regex("\\s+"), " ").trim()
+    val diagnosticValue = diagnostic.replace(Regex("\\s+"), " ").trim()
+    val combined = "$rawValue $diagnosticValue".trim()
+    // A network failure explains a "not logged in" that agy reports when it cannot refresh the token.
+    if (ANTIGRAVITY_NETWORK_ERRORS.any { combined.contains(it, ignoreCase = true) }) {
+        return "Antigravity could not reach Google. Check your internet or DNS connection, then try again."
+    }
+    // The raw error decides first. agy's log tail often contains old or unrelated auth lines,
+    // which used to hide the real quota or model error behind "needs Google sign-in" and then
+    // cleared the saved sign-in, trapping AI Pro users in a sign-in loop (#95).
+    return antigravityErrorCategory(rawValue, allowGenericAuth = true)
+        ?: antigravityErrorCategory(diagnosticValue, allowGenericAuth = false)
+        ?: when {
+            rawValue.isBlank() -> "Antigravity could not complete the task."
+            else -> rawValue.take(500)
+        }
+}
+
+/** The friendly message the app shows when agy really needs a new Google sign-in. */
+internal const val ANTIGRAVITY_SIGN_IN_MESSAGE = "Antigravity needs Google sign-in. Open Settings → Coding agent."
+
+private fun antigravityErrorCategory(value: String, allowGenericAuth: Boolean): String? {
+    if (value.isBlank()) return null
     return when {
-        ANTIGRAVITY_NETWORK_ERRORS.any { value.contains(it, ignoreCase = true) } ->
-            "Antigravity could not reach Google. Check your internet or DNS connection, then try again."
-        value.contains("authentication required", true) ||
-            value.contains("authentication failed", true) ||
-            value.contains("not signed in", true) ||
-            value.contains("not logged in", true) ->
-            "Antigravity needs Google sign-in. Open Settings → Coding agent."
+        ANTIGRAVITY_MODEL_ERRORS.any { value.contains(it, ignoreCase = true) } ||
+            (value.contains("model", true) && (value.contains("invalid", true) || value.contains("unknown", true))) ->
+            "The selected Antigravity model is not available for this account. Open Settings → Coding agent, refresh models and pick another one."
+        ANTIGRAVITY_QUOTA_ERRORS.any { value.contains(it, ignoreCase = true) } ->
+            "Your Antigravity account is out of credits or quota for this model. Pick another model, check the account plan or wait for the quota to reset."
+        value.contains("account ineligible", true) || value.contains("ineligible_account", true) ->
+            "Google says this account can't use Antigravity CLI yet. Check the account's Google AI plan, or sign in with another account."
         isStaleAntigravityConversation(value) ->
             "The previous Antigravity conversation is no longer available. Send your message again to start a new one."
-        value.contains("out of credits", true) || value.contains("quota", true) ->
-            "Your Antigravity account is out of credits. Check the account plan or wait for credits to reset."
+        value.contains("authentication required. run 'agy' to log in", true) ||
+            (allowGenericAuth && ANTIGRAVITY_AUTH_ERRORS.any { value.contains(it, ignoreCase = true) }) ->
+            ANTIGRAVITY_SIGN_IN_MESSAGE
         value.contains("timed out", true) || value.contains("timeout", true) ->
             "Antigravity reached the 60-minute task limit. Your files were kept."
-        value.contains("model", true) && (value.contains("invalid", true) || value.contains("unknown", true)) ->
-            "The selected Antigravity model is unavailable. Refresh models in Settings."
-        value.isBlank() -> "Antigravity could not complete the task."
-        else -> raw.replace(Regex("\\s+"), " ").trim().take(500)
+        else -> null
     }
 }
+
+private val ANTIGRAVITY_AUTH_ERRORS = listOf(
+    "authentication required",
+    "authentication failed",
+    "not signed in",
+    "not logged in",
+    "not logged into",
+)
+
+private val ANTIGRAVITY_QUOTA_ERRORS = listOf(
+    "out of credits",
+    "quota",
+    "resource_exhausted",
+    "resource exhausted",
+    "insufficient",
+    "remaining credits",
+    "rate limit",
+)
+
+private val ANTIGRAVITY_MODEL_ERRORS = listOf(
+    "is no longer available",
+    "invalid model",
+    "model not found",
+    "unsupported model",
+)
 
 /**
  * agy already ignores a --conversation ID it cannot find and starts fresh, so

@@ -98,6 +98,7 @@ class AntigravityAuthController(
         var renderingScreenCompleted = false
         var privacyScreenCompleted = false
         var workspaceTrustCompleted = false
+        var answeredLicensePromptAt = -1
         try {
             while (running.isAlive || native.outputFile.length() > offset) {
                 val available = native.outputFile.length() - offset
@@ -157,7 +158,27 @@ class AntigravityAuthController(
                         message = str(R.string.rt_agy_finish_sign_in),
                     )
                 }
-                if (isSignedInScreen(clean)) {
+                // Google AI Pro / Workspace accounts get a license picker after OAuth. Quitting
+                // agy there kept the token but never saved the license tier and project, so
+                // the app showed "connected" while every task failed with "authentication
+                // required" (#95). Accept the highlighted (first) license, as a user would.
+                val licensePromptAt = latestLicensePrompt(clean)
+                if (licensePromptAt >= 0 && licensePromptAt != answeredLicensePromptAt &&
+                    clean.length - licensePromptAt > LICENSE_PROMPT_MIN_CHARS
+                ) {
+                    running.outputStream.write("\r\n".toByteArray())
+                    running.outputStream.flush()
+                    answeredLicensePromptAt = licensePromptAt
+                    mutableState.value = mutableState.value.copy(
+                        message = str(R.string.rt_agy_selecting_license),
+                    )
+                }
+                if (clean.contains("Account ineligible", true)) {
+                    val reason = clean.substringAfterLast("Account ineligible", "")
+                        .trimStart(':', ' ').lineSequence().firstOrNull().orEmpty().take(200)
+                    error(str(R.string.rt_agy_account_ineligible, reason.ifBlank { "-" }))
+                }
+                if (isSignedInScreen(clean, licensePromptAt)) {
                     val email = extractSignedInEmail(clean)
                     mutableState.value = AntigravityAuthState(
                         AntigravityAuthStatus.COMPLETING,
@@ -273,7 +294,14 @@ class AntigravityAuthController(
         val startedAt = System.currentTimeMillis()
         while (running.isAlive && System.currentTimeMillis() - startedAt < CREDENTIAL_SETTLE_TIMEOUT_MS) {
             delay(250)
-            val signature = if (credential.isFile) credential.length() to credential.lastModified() else -1L to -1L
+            // Watch agy's whole state directory: the license tier and project are written
+            // next to the token, sometimes after it.
+            val signature = if (credential.isFile) {
+                val files = credential.parentFile?.walkTopDown()?.filter(File::isFile)?.toList().orEmpty()
+                files.sumOf(File::length) to (files.maxOfOrNull(File::lastModified) ?: -1L)
+            } else {
+                -1L to -1L
+            }
             val now = System.currentTimeMillis()
             if (signature != lastSignature) {
                 lastSignature = signature
@@ -427,13 +455,30 @@ private val AGY_SIGNED_OUT_MARKERS = listOf(
 )
 
 private const val CREDENTIAL_SETTLE_TIMEOUT_MS = 20_000L
-private const val CREDENTIAL_STABLE_MS = 3_000L
+private const val CREDENTIAL_STABLE_MS = 5_000L
 private const val QUIT_WAIT_STEPS = 100 // 10 seconds
 private const val SIGN_IN_CHECK_TIMEOUT_MS = 90_000L
 
-private fun isSignedInScreen(output: String): Boolean =
-    output.contains("for shortcuts", true) ||
+private const val LICENSE_PROMPT_MIN_CHARS = 40
+
+/** Index of the most recent license-picker prompt, or -1. */
+internal fun latestLicensePrompt(output: String): Int = maxOf(
+    output.lastIndexOf("Select available license", ignoreCase = true),
+    output.lastIndexOf("Select License", ignoreCase = true),
+)
+
+/**
+ * After a license prompt only agy's real main screen ("? for shortcuts") counts: the picker
+ * itself lists "Google AI Pro" and used to be mistaken for a finished sign-in.
+ */
+internal fun isSignedInScreen(output: String, licensePromptAt: Int = latestLicensePrompt(output)): Boolean {
+    if (output.contains("Account ineligible", true)) return false
+    if (licensePromptAt >= 0) {
+        return output.substring(licensePromptAt).contains("for shortcuts", true)
+    }
+    return output.contains("for shortcuts", true) ||
         (output.contains("Antigravity CLI", true) && output.contains("Google AI", true))
+}
 
 private fun extractSignedInEmail(output: String): String? =
     Regex("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", RegexOption.IGNORE_CASE)

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rt_agy_selecting_license">Επιλογή της άδειας Google AI…</string>
+    <string name="rt_agy_account_ineligible">Η Google αναφέρει ότι αυτός ο λογαριασμός δεν μπορεί ακόμα να χρησιμοποιήσει το Antigravity CLI: %1$s</string>
+</resources>

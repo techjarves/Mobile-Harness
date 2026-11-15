@@ -477,6 +477,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         preferences.antigravitySignedIn = signedIn
         preferences.antigravityAccountEmail = email.orEmpty()
         if (!signedIn) preferences.clearAgentConversations(AgentKind.ANTIGRAVITY)
+        // Load the models this account can use right away, so newer models (for example
+        // the ones Google AI Pro unlocks) show up without a manual refresh (#107, #109).
+        if (signedIn) viewModelScope.launch { refreshAntigravityModels(quiet = true) }
     }
     private val _state = MutableStateFlow(
         AppUiState(
@@ -495,6 +498,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 accountEmail = preferences.antigravityAccountEmail.takeIf(String::isNotBlank),
             ),
             antigravityModel = preferences.antigravityModel,
+            antigravityModels = preferences.antigravityModels,
             antigravityEffort = preferences.antigravityEffort,
             themeMode = runCatching { com.jarves.mh.ui.theme.AppThemeMode.valueOf(preferences.themeMode.uppercase()) }
                 .getOrDefault(com.jarves.mh.ui.theme.AppThemeMode.DARK),
@@ -656,6 +660,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            delay(3_000)
+            refreshAntigravityModelsIfStale()
         }
     }
 
@@ -2661,7 +2672,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshAntigravityModels() {
+    fun refreshAntigravityModels(quiet: Boolean = false) {
         if (_state.value.antigravityModelsLoading || !installer.isAgentInstalled(AgentKind.ANTIGRAVITY)) return
         _state.update { it.copy(antigravityModelsLoading = true) }
         viewModelScope.launch(Dispatchers.IO) {
@@ -2677,15 +2688,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     guestWorkspacePath = "/workspace/antigravity-models",
                     emulateHardLinks = false,
                 )
-                while (process.isAlive) delay(50)
-                check(process.waitFor() == 0) { str(R.string.vm_antigravity_list_models_failed) }
+                val finished = kotlinx.coroutines.withTimeoutOrNull(ANTIGRAVITY_MODELS_TIMEOUT_MS) {
+                    while (process.isAlive) delay(50)
+                    true
+                } ?: false
+                if (!finished) {
+                    process.destroyForcibly()
+                    error(str(R.string.vm_antigravity_list_models_failed))
+                }
+                val exitCode = process.waitFor()
                 val output = (process as? NativeSpawnProcess)?.outputFile?.readTailText(MAX_PROCESS_OUTPUT_BYTES).orEmpty()
-                output.lineSequence()
-                    .map { sanitizeTerminalOutput(it).trim() }
-                    .mapNotNull { line -> line.split(Regex("\\s+"), limit = 2).firstOrNull() }
-                    .filter { it.matches(Regex("[a-z0-9][a-z0-9._-]+")) }
-                    .distinct()
-                    .toList()
+                if (com.jarves.mh.runtime.antigravitySignInCheck(output, exitCode) ==
+                    com.jarves.mh.runtime.AntigravitySignInCheck.SIGNED_OUT
+                ) {
+                    error(str(R.string.vm_antigravity_reconnect))
+                }
+                check(exitCode == 0) { str(R.string.vm_antigravity_list_models_failed) }
+                parseAntigravityModelList(output.lineSequence().map { sanitizeTerminalOutput(it) })
                     .also { check(it.isNotEmpty()) { str(R.string.vm_antigravity_no_models) } }
             }
             withContext(Dispatchers.Main) {
@@ -2702,6 +2721,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val selectedEffort = antigravityEffortFromModel(selected) ?: current.antigravityEffort
                             preferences.antigravityModel = selected
                             preferences.antigravityEffort = selectedEffort
+                            preferences.antigravityModels = models
+                            preferences.antigravityModelsRefreshedMillis = System.currentTimeMillis()
                             current.copy(
                                 antigravityModelsLoading = false,
                                 antigravityModels = models,
@@ -2711,11 +2732,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         },
                         onFailure = { error -> current.copy(
                             antigravityModelsLoading = false,
-                            toastMessage = error.message ?: str(R.string.vm_antigravity_models_load_failed),
+                            toastMessage = if (quiet) current.toastMessage
+                            else error.message ?: str(R.string.vm_antigravity_models_load_failed),
                         ) },
                     )
                 }
             }
+        }
+    }
+
+    /** Refreshes the account's Antigravity models at most once a day in the background. */
+    private fun refreshAntigravityModelsIfStale() {
+        if (!preferences.antigravitySignedIn) return
+        val age = System.currentTimeMillis() - preferences.antigravityModelsRefreshedMillis
+        if (preferences.antigravityModels.isEmpty() || age > ANTIGRAVITY_MODELS_MAX_AGE_MS) {
+            refreshAntigravityModels(quiet = true)
         }
     }
 
@@ -5020,7 +5051,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value.isRunning &&
                 (_state.value.activeSessionId == null || _state.value.activeSessionId == event.sessionId)
         if (event is RuntimeEvent.SessionFailed && _state.value.agentKind == AgentKind.ANTIGRAVITY &&
-            (event.reason.contains("sign-in", true) || event.reason.contains("authentication", true))) {
+            event.reason == com.jarves.mh.runtime.ANTIGRAVITY_SIGN_IN_MESSAGE) {
+            // Only a confirmed sign-in failure clears the saved account; quota or model
+            // errors that merely mention authentication no longer sign the user out (#95).
             antigravityAuthController.invalidateSession(event.reason)
         }
         if (event is RuntimeEvent.SessionFailed && retryWithNextApiKey(event)) return
@@ -5439,6 +5472,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val LOGCAT_GRANT_COMMAND = "adb shell pm grant com.jarves.mh android.permission.READ_LOGS"
         private const val MAX_ATTACHMENTS_PER_MESSAGE = 5
         private const val MAX_PROCESS_OUTPUT_BYTES = 512 * 1024
+        private const val ANTIGRAVITY_MODELS_TIMEOUT_MS = 90_000L
+        private const val ANTIGRAVITY_MODELS_MAX_AGE_MS = 24 * 60 * 60_000L
         private const val MAX_ATTACHMENT_BYTES = 25L * 1024L * 1024L
         private const val MAX_UPLOAD_BYTES = 8L * 1024L * 1024L * 1024L
         private const val MAX_IMPORTED_PROJECT_BYTES = 8L * 1024L * 1024L * 1024L
@@ -5450,4 +5485,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val TEST_OPENROUTER_BASE_URL = "https://openrouter.ai/api"
         private const val TEST_OPENROUTER_MODEL = "stealth/ox-alpha"
     }
+}
+
+/**
+ * Pulls model ids out of `agy models` output. Tolerates bullets ("*", "-", "•", ">"), a header
+ * line, and "Display Name (model-id)" rows so new model families appear as agy lists them.
+ */
+internal fun parseAntigravityModelList(lines: Sequence<String>): List<String> {
+    val id = Regex("[a-z0-9][a-z0-9._-]*[a-z0-9]")
+    val inParentheses = Regex("\\(([a-z0-9][a-z0-9._-]*[a-z0-9])\\)")
+    return lines.mapNotNull { raw ->
+        val line = raw.trim().trimStart('*', '-', '•', '>', '·', ' ', '\t').trim()
+        if (line.isEmpty() || line.endsWith(":") || line.startsWith("error", ignoreCase = true)) return@mapNotNull null
+        inParentheses.find(line)?.groupValues?.get(1)?.takeIf { it.contains('-') }
+            ?: line.split(Regex("\\s+"), limit = 2).first().takeIf { token ->
+                id.matches(token) && token.contains('-')
+            }
+    }.distinct().toList()
 }

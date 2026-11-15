@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rt_agy_selecting_license">Seleccionando tu licencia de Google AI…</string>
+    <string name="rt_agy_account_ineligible">Google indica que esta cuenta aún no puede usar Antigravity CLI: %1$s</string>
+</resources>
