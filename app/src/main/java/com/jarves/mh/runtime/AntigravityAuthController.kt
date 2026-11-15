@@ -98,7 +98,7 @@ class AntigravityAuthController(
         var renderingScreenCompleted = false
         var privacyScreenCompleted = false
         var workspaceTrustCompleted = false
-        var answeredLicensePromptAt = -1
+        var licenseAnswered = false
         try {
             while (running.isAlive || native.outputFile.length() > offset) {
                 val available = native.outputFile.length() - offset
@@ -163,12 +163,14 @@ class AntigravityAuthController(
                 // the app showed "connected" while every task failed with "authentication
                 // required" (#95). Accept the highlighted (first) license, as a user would.
                 val licensePromptAt = latestLicensePrompt(clean)
-                if (licensePromptAt >= 0 && licensePromptAt != answeredLicensePromptAt &&
+                // Answer once: Ink repaints the picker, and a second Enter could confirm
+                // something else on the next screen.
+                if (!licenseAnswered && licensePromptAt >= 0 &&
                     clean.length - licensePromptAt > LICENSE_PROMPT_MIN_CHARS
                 ) {
                     running.outputStream.write("\r\n".toByteArray())
                     running.outputStream.flush()
-                    answeredLicensePromptAt = licensePromptAt
+                    licenseAnswered = true
                     mutableState.value = mutableState.value.copy(
                         message = str(R.string.rt_agy_selecting_license),
                     )

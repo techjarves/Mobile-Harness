@@ -17,6 +17,8 @@ object CrashGuard {
     private const val PREFS = "crash_guard"
     private const val KEY_CRASH_TIMES = "crash_times"
     private const val KEY_UNHEALTHY_LAUNCHES = "unhealthy_launches"
+    private const val KEY_FIRST_UNHEALTHY_AT = "first_unhealthy_at"
+    private const val UNHEALTHY_WINDOW_MILLIS = 30 * 60_000L
     private const val CRASH_FILE = "last_crash.txt"
     private const val CRASH_WINDOW_MILLIS = 10 * 60_000L
     private const val CRASHES_BEFORE_RECOVERY = 2
@@ -41,7 +43,15 @@ object CrashGuard {
     /** Call at the start of every Activity launch, before any heavy work. */
     fun onLaunch(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putInt(KEY_UNHEALTHY_LAUNCHES, prefs.getInt(KEY_UNHEALTHY_LAUNCHES, 0) + 1).commit()
+        val now = System.currentTimeMillis()
+        val count = prefs.getInt(KEY_UNHEALTHY_LAUNCHES, 0)
+        val firstAt = prefs.getLong(KEY_FIRST_UNHEALTHY_AT, 0L)
+        // Only launches that fail close together count; occasional quick open/close does not.
+        val fresh = count == 0 || now - firstAt > UNHEALTHY_WINDOW_MILLIS
+        prefs.edit()
+            .putInt(KEY_UNHEALTHY_LAUNCHES, if (fresh) 1 else count + 1)
+            .putLong(KEY_FIRST_UNHEALTHY_AT, if (fresh) now else firstAt)
+            .commit()
     }
 
     /** Call once the main UI has been usable for [HEALTHY_AFTER_MILLIS]. */
