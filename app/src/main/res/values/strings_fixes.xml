@@ -3,4 +3,12 @@
     <string name="rt_agy_selecting_license">Selecting your Google AI license…</string>
     <string name="rt_agy_account_ineligible">Google says this account can\'t use Antigravity CLI yet: %1$s</string>
     <string name="rt_dsh_auto_continue">The run stopped unexpectedly. Continuing the task automatically (%1$d of %2$d)…</string>
+    <string name="git_commit_push_title">Commit &amp; push</string>
+    <string name="git_commit_push_description">Stages every change, commits it and pushes the current branch to origin. Uses the GitHub account connected in Settings.</string>
+    <string name="git_commit_message">Commit message</string>
+    <string name="git_default_commit_message">Update from Mobile Harness</string>
+    <string name="git_commit_push_action">Commit &amp; push</string>
+    <string name="git_push_started">Committing and pushing… see the terminal for progress</string>
+    <string name="git_push_done">Changes pushed</string>
+    <string name="git_push_failed">Push failed. Check the terminal output.</string>
 </resources>

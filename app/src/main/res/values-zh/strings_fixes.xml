@@ -3,4 +3,12 @@
     <string name="rt_agy_selecting_license">正在选择你的 Google AI 许可…</string>
     <string name="rt_agy_account_ineligible">Google 表示此账号暂时无法使用 Antigravity CLI：%1$s</string>
     <string name="rt_dsh_auto_continue">运行意外停止，正在自动继续任务（第 %1$d 次，共 %2$d 次）…</string>
+    <string name="git_commit_push_title">提交并推送</string>
+    <string name="git_commit_push_description">暂存所有更改、提交并将当前分支推送到 origin。使用在设置中连接的 GitHub 账号。</string>
+    <string name="git_commit_message">提交信息</string>
+    <string name="git_default_commit_message">来自 Mobile Harness 的更新</string>
+    <string name="git_commit_push_action">提交并推送</string>
+    <string name="git_push_started">正在提交并推送…可在终端查看进度</string>
+    <string name="git_push_done">更改已推送</string>
+    <string name="git_push_failed">推送失败，请查看终端输出。</string>
 </resources>

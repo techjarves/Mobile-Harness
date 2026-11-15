@@ -81,6 +81,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -413,6 +414,7 @@ fun PocketDevApp(viewModel: MainViewModel = viewModel()) {
             onRefreshFiles = viewModel::refreshProjectFiles,
             onLoadProjectDirectory = viewModel::loadProjectDirectory,
             onCreateWorkspaceEntry = viewModel::createWorkspaceEntry,
+            onCommitAndPush = viewModel::commitAndPushProject,
             onRenameWorkspaceEntry = viewModel::renameWorkspaceEntry,
             onDeleteWorkspaceEntry = viewModel::deleteWorkspaceEntry,
             onUploadToWorkspace = viewModel::uploadToWorkspace,
@@ -4412,6 +4414,7 @@ private fun WorkspaceScreen(
     onRefreshFiles: () -> Unit,
     onLoadProjectDirectory: (String) -> Unit,
     onCreateWorkspaceEntry: (String, String, Boolean) -> Unit,
+    onCommitAndPush: (String) -> Unit,
     onRenameWorkspaceEntry: (String, String) -> Unit,
     onDeleteWorkspaceEntry: (String) -> Unit,
     onUploadToWorkspace: (String, List<Uri>) -> Unit,
@@ -4853,6 +4856,13 @@ private fun WorkspaceScreen(
                     onSaveFileCopy = { path ->
                         pendingCopyPath = path
                         saveCopyLauncher.launch(path.substringAfterLast('/'))
+                    },
+                    gitRepository = state.activeProjectIsGitRepo,
+                    gitEnabled = !state.isRunning && !state.projectTerminalRunning && !state.androidBuildRunning,
+                    onCommitAndPush = { message ->
+                        selectedTab = WorkspaceTab.TERMINAL
+                        onTerminalOpened()
+                        onCommitAndPush(message)
                     },
                 )
                 WorkspaceTab.TERMINAL -> TerminalScreen(
@@ -5937,8 +5947,41 @@ private fun FilesTab(
     onUploadInto: (parentPath: String) -> Unit = {},
     onShareFile: (path: String) -> Unit = {},
     onSaveFileCopy: (path: String) -> Unit = {},
+    gitRepository: Boolean = false,
+    gitEnabled: Boolean = false,
+    onCommitAndPush: (message: String) -> Unit = {},
 ) {
     var expandedDirectories by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var showCommitDialog by remember { mutableStateOf(false) }
+    if (showCommitDialog) {
+        var commitMessage by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCommitDialog = false },
+            title = { Text(stringResource(R.string.git_commit_push_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.git_commit_push_description), fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = commitMessage,
+                        onValueChange = { commitMessage = it },
+                        label = { Text(stringResource(R.string.git_commit_message)) },
+                        placeholder = { Text(stringResource(R.string.git_default_commit_message)) },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCommitDialog = false
+                    onCommitAndPush(commitMessage)
+                }) { Text(stringResource(R.string.git_commit_push_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCommitDialog = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
     var nameDialog by remember { mutableStateOf<FileNameDialog?>(null) }
     var deleteTarget by remember { mutableStateOf<WorkspaceEntry?>(null) }
     var rootMenuOpen by remember { mutableStateOf(false) }
@@ -5995,6 +6038,11 @@ private fun FilesTab(
                             Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(17.dp))
                             Spacer(Modifier.width(3.dp))
                             Text(stringResource(R.string.collapse_all), fontSize = 11.sp)
+                        }
+                    }
+                    if (!selectionMode && gitRepository) {
+                        IconButton(onClick = { showCommitDialog = true }, enabled = gitEnabled) {
+                            Icon(Icons.Default.CloudUpload, stringResource(R.string.git_commit_push_title))
                         }
                     }
                     if (!selectionMode) {

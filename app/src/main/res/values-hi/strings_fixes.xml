@@ -3,4 +3,12 @@
     <string name="rt_agy_selecting_license">आपका Google AI लाइसेंस चुना जा रहा है…</string>
     <string name="rt_agy_account_ineligible">Google के अनुसार यह खाता अभी Antigravity CLI का उपयोग नहीं कर सकता: %1$s</string>
     <string name="rt_dsh_auto_continue">रन अचानक रुक गया। कार्य अपने-आप जारी किया जा रहा है (%1$d / %2$d)…</string>
+    <string name="git_commit_push_title">कमिट और पुश</string>
+    <string name="git_commit_push_description">सभी बदलाव स्टेज करता है, कमिट करता है और मौजूदा ब्रांच को origin पर पुश करता है। सेटिंग्स में जुड़ा GitHub खाता उपयोग होता है।</string>
+    <string name="git_commit_message">कमिट संदेश</string>
+    <string name="git_default_commit_message">Mobile Harness से अपडेट</string>
+    <string name="git_commit_push_action">कमिट और पुश</string>
+    <string name="git_push_started">कमिट और पुश हो रहा है… प्रगति टर्मिनल में देखें</string>
+    <string name="git_push_done">बदलाव पुश हो गए</string>
+    <string name="git_push_failed">पुश विफल रहा। टर्मिनल आउटपुट देखें।</string>
 </resources>

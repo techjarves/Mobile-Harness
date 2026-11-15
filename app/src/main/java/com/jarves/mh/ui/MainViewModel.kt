@@ -316,6 +316,8 @@ data class AppUiState(
     val activeChatId: String? = null,
     val workspaceFiles: List<WorkspaceEntry> = emptyList(),
     val androidProjectDetected: Boolean = false,
+    /** The open project's workspace is a Git repository (has a .git folder). */
+    val activeProjectIsGitRepo: Boolean = false,
     val filesLoading: Boolean = false,
     val diagnostics: DeveloperDiagnostics = DeveloperDiagnostics(),
     val openedFile: OpenedFileState? = null,
@@ -815,6 +817,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(projectTerminalCwd = projectGuestRoot(project)) }
     }
 
+    /**
+     * Stages everything, commits with [message] and pushes the current branch (#57, #79).
+     * Runs in the project terminal so the user sees git's own output. Uses the GitHub account
+     * connected in Settings (through gh's credential helper) when there is one.
+     */
+    fun commitAndPushProject(message: String) {
+        val project = _state.value.activeProject ?: return
+        if (_state.value.projectTerminalRunning || _state.value.androidBuildRunning || _state.value.isRunning) return
+        val commitMessage = message.trim().ifBlank { str(R.string.git_default_commit_message) }
+        val scriptPath = "/tmp/mobile-harness-git-push.sh"
+        val written = runCatching {
+            val hostScript = File(installer.installedRuntime().rootfs, scriptPath.removePrefix("/"))
+            hostScript.parentFile?.mkdirs()
+            hostScript.writeText(gitCommitAndPushScript(commitMessage, RuntimeInstaller.GITHUB_CLI_GUEST_PATH))
+        }.isSuccess
+        if (!written) {
+            _state.update { it.copy(toastMessage = str(R.string.vm_linux_not_ready)) }
+            return
+        }
+        _state.update { it.copy(projectTerminalCwd = projectGuestRoot(project), toastMessage = str(R.string.git_push_started)) }
+        runProjectTerminalCommand("bash $scriptPath") { exitCode ->
+            _state.update {
+                it.copy(toastMessage = if (exitCode == 0) str(R.string.git_push_done) else str(R.string.git_push_failed))
+            }
+        }
+    }
+
     fun confirmProjectTerminalCommand() {
         val command = _state.value.pendingTerminalCommand ?: return
         _state.update { it.copy(pendingTerminalCommand = null) }
@@ -825,7 +854,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(pendingTerminalCommand = null) }
     }
 
-    private fun runProjectTerminalCommand(command: String) {
+    private fun runProjectTerminalCommand(command: String, onFinished: ((Int) -> Unit)? = null) {
         val project = _state.value.activeProject ?: return
         if (_state.value.projectTerminalRunning || _state.value.androidBuildRunning) return
         val startingCwd = _state.value.projectTerminalCwd
@@ -877,6 +906,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             projectTerminalProcess = null
             projectTerminalProjectId = null
             projectTerminalStopRequested = false
+            onFinished?.invoke(result.exitCode)
         }
     }
 
@@ -4061,6 +4091,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     findAndroidProjectRoot(projectWorkspaceRoot(project)) != null,
                 )
             }
+            val isGitRepo = withContext(Dispatchers.IO) {
+                runCatching { File(projectWorkspaceRoot(project), ".git").exists() }.getOrDefault(false)
+            }
             if (_state.value.activeProject?.id == project.id) {
                 _state.update {
                     it.copy(
@@ -4068,6 +4101,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         filesLoading = false,
                         suggestedProjectRoot = suggestedRoot,
                         androidProjectDetected = androidProjectDetected,
+                        activeProjectIsGitRepo = isGitRepo,
                     )
                 }
                 loadMissingFolderCounts(project, entries)
@@ -5514,4 +5548,33 @@ internal fun parseAntigravityModelList(lines: Sequence<String>): List<String> {
                 id.matches(token) && token.contains('-')
             }
     }.distinct().toList()
+}
+
+/** Bash script for the Files tab's "Commit & push" action. [message] is quoted safely. */
+internal fun gitCommitAndPushScript(message: String, ghPath: String): String {
+    val quotedMessage = "'" + message.replace("'", "'\\''") + "'"
+    return """
+        set -u
+        gh=${'$'}{MH_GH:-$ghPath}
+        if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+          echo "This project is not a Git repository."; exit 1
+        fi
+        login=""
+        if [ -x "${'$'}gh" ] && "${'$'}gh" auth status >/dev/null 2>&1; then
+          "${'$'}gh" auth setup-git >/dev/null 2>&1 || true
+          login=${'$'}("${'$'}gh" api user --jq .login 2>/dev/null || true)
+        fi
+        git config user.name >/dev/null 2>&1 || git config user.name "${'$'}{login:-Mobile Harness}"
+        git config user.email >/dev/null 2>&1 || git config user.email "${'$'}{login:-mobile-harness}@users.noreply.github.com"
+        git add -A || exit 1
+        if git diff --cached --quiet; then
+          echo "Nothing new to commit."
+        else
+          git commit -m $quotedMessage || exit 1
+        fi
+        if ! git remote get-url origin >/dev/null 2>&1; then
+          echo "No 'origin' remote is set. Add one with: git remote add origin <url>"; exit 1
+        fi
+        GIT_TERMINAL_PROMPT=0 git push -u origin HEAD
+    """.trimIndent() + "\n"
 }
