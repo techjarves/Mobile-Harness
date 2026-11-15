@@ -154,6 +154,26 @@ Package Version     : latest release
 Minimum OS Level    : Android 9.0 (API 28)
 ```
 
+<details>
+<summary><b>"App not installed" / "package appears to be invalid"?</b></summary>
+
+- Make sure the phone is 64-bit ARM (arm64-v8a) on Android 9 or newer. 32-bit-only phones cannot install it.
+- Download the APK again from the link above and wait for the download to finish completely. A partial file fails to install.
+- Each release lists a `.sha256` checksum. Compare it with the file you downloaded (for example with a file-hash app) to make sure the download is complete.
+- If an older Mobile Harness build from another source (for example a store mirror or a fork) is installed, uninstall it first. Android refuses to update an app signed by a different key.
+- Release APKs from v1.0.11 onward carry v1, v2 and v3 signatures, which fixes installs on some Infinix, Samsung, Motorola and vivo installers that rejected earlier builds.
+
+</details>
+
+<details>
+<summary><b>Antivirus or app store says the APK is unsafe?</b></summary>
+
+Some scanners (including the ones used by third-party mirrors such as Uptodown) flag Mobile Harness because of what it legitimately has to do: it bundles a PRoot Linux loader and native helper binaries, downloads runtime archives, runs a terminal and shell commands, and asks for permission to install the APKs you build. Those are the same patterns heuristic scanners look for, so the warnings are false positives.
+
+To stay safe, only download from [GitHub Releases](https://github.com/techjarves/Mobile-Harness/releases/latest), check the `.sha256` checksum, and build from source if you prefer. The full source is in this repository, and Mobile Harness has no ads, trackers or analytics. Copies on third-party sites are not published by this project.
+
+</details>
+
 ### 2. Guided Bootstrap (~10 Minutes)
 Launch the application and follow the interactive setup wizard:
 
