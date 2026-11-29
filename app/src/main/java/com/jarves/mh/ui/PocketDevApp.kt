@@ -2478,7 +2478,6 @@ private fun RootScreenHost(
 ) {
     var screen by rememberSaveable { mutableStateOf(RootScreen.PROJECTS) }
     var showQuickTerminal by rememberSaveable { mutableStateOf(false) }
-    var openBackup by rememberSaveable { mutableStateOf(false) }
 
     if (state.showWhatsNew) {
         WhatsNewDialog(onDismiss = viewModel::dismissWhatsNew)
@@ -2575,11 +2574,7 @@ private fun RootScreenHost(
                 RootScreen.SETTINGS -> SettingsScreen(
                     state = state,
                     showBackupDot = !state.backupFeatureSeen,
-                    onBackupOpened = {
-                        openBackup = false
-                        viewModel.markBackupFeatureSeen()
-                    },
-                    openBackup = openBackup,
+                    onBackupOpened = viewModel::markBackupFeatureSeen,
                     onSaveProvider = { profile, key ->
                         viewModel.updateProvider(profile, key)
                     },

@@ -148,16 +148,9 @@ fun SettingsScreen(
     onClearRuntimeCache: () -> Unit = {},
     showBackupDot: Boolean = false,
     onBackupOpened: () -> Unit = {},
-    openBackup: Boolean = false,
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
-    LaunchedEffect(openBackup) {
-        if (openBackup) {
-            expanded = SettingsSection.BACKUP
-            onBackupOpened()
-        }
-    }
     var terminalCleared by remember { mutableStateOf(false) }
     var showReliabilityHelp by rememberSaveable { mutableStateOf(false) }
     var stackPendingRemoval by remember { mutableStateOf<DevStack?>(null) }
