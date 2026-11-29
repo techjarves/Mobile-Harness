@@ -5,10 +5,9 @@
     <string name="whats_new_open_backup">Abrir Copia de seguridad y restauración</string>
     <string name="whats_new_got_it">Entendido</string>
     <string-array name="whats_new_items">
-        <item>Copia de seguridad y restauración: guarda tus proyectos, archivos, chats y ajustes en un solo archivo. La encontrarás en Ajustes.</item>
-        <item>Añade una contraseña para guardar también tus claves API y tus inicios de sesión (GitHub, git, SSH, agentes de programación).</item>
-        <item>Al restaurar, los proyectos de la copia se añaden junto a los de tu teléfono, así que aquí no se pierde nada.</item>
-        <item>Tras una reinstalación, restaura desde la pantalla de configuración para recuperarlo todo.</item>
-        <item>Las copias siguen funcionando con la pantalla apagada y muestran el progreso en directo.</item>
+        <item>Analiza archivos con REA en el teléfono desde la pestaña Archivos. Las herramientas se descargan una sola vez durante la configuración.</item>
+        <item>Antigravity instala o actualiza la CLI a la versión 1.5.20 y actualiza los modelos disponibles para tu cuenta de Google.</item>
+        <item>Claude Code admite cabeceras HTTP personalizadas y búsqueda web. Leer registros ya no provoca falsos errores de clave de API.</item>
+        <item>La actualización también mejora la recuperación de sesiones de DeepSeek, las descargas del entorno y la firma de APK.</item>
     </string-array>
 </resources>

@@ -112,4 +112,8 @@
     <string name="st_update_channel_overridden">Overridden · debug only</string>
     <string name="st_use_and_check">Use &amp; check</string>
     <string name="st_use_custom_model_id">Use custom model ID:</string>
+    <string name="provider_custom_headers">Custom HTTP headers</string>
+    <string name="provider_custom_headers_help">Optional. Enter one Name: Value pair per line.</string>
+    <string name="provider_custom_headers_invalid">Enter one Name: Value pair per line and use each name once.</string>
+    <string name="st_effort_extra_high">Extra high</string>
 </resources>

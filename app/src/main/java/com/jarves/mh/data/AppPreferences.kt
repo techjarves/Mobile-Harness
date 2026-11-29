@@ -19,6 +19,8 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 
+private const val CLAUDE_CUSTOM_HEADERS_ID = "claude_custom_provider_headers"
+
 class AppPreferences(private val context: Context) {
     private val preferences = context.getSharedPreferences("pocket_preferences", Context.MODE_PRIVATE)
 
@@ -70,6 +72,14 @@ class AppPreferences(private val context: Context) {
     var antigravityModelsRefreshedMillis: Long
         get() = preferences.getLong("agent_antigravity_models_refreshed", 0L)
         set(value) { preferences.edit().putLong("agent_antigravity_models_refreshed", value).apply() }
+
+    fun clearAntigravityModelCache() {
+        preferences.edit()
+            .remove("agent_antigravity_model")
+            .remove("agent_antigravity_models")
+            .remove("agent_antigravity_models_refreshed")
+            .apply()
+    }
 
     var antigravitySignedIn: Boolean
         get() = preferences.getBoolean("agent_antigravity_signed_in", false)
@@ -243,6 +253,23 @@ class AppPreferences(private val context: Context) {
         editor.apply()
     }
 
+    fun saveClaudeCustomHeaders(vault: ApiKeyVault, profile: ProviderProfile) {
+        if (profile.customHeaders.isBlank()) {
+            vault.remove(CLAUDE_CUSTOM_HEADERS_ID)
+        } else {
+            val value = "${profile.resolvedBaseUrl.trim().trimEnd('/')}\n${profile.customHeaders}"
+            vault.put(CLAUDE_CUSTOM_HEADERS_ID, java.util.Base64.getUrlEncoder().encodeToString(value.toByteArray()))
+        }
+    }
+
+    private fun loadClaudeCustomHeaders(vault: ApiKeyVault, baseUrl: String): String {
+        val encoded = vault.get(CLAUDE_CUSTOM_HEADERS_ID) ?: return ""
+        val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(encoded).decodeToString() }
+            .getOrDefault("")
+        val prefix = "${baseUrl.trim().trimEnd('/')}\n"
+        return if (decoded.startsWith(prefix)) decoded.removePrefix(prefix) else ""
+    }
+
     fun loadProvider(vault: ApiKeyVault, agent: AgentKind? = null): ProviderProfile {
         val prefix = agent?.let(::providerPrefix)
         val hasAgentProfile = prefix != null && preferences.contains("${prefix}kind")
@@ -289,12 +316,18 @@ class AppPreferences(private val context: Context) {
         } else {
             savedModel
         }
+        val baseUrl = if (useStoredValues) {
+            preferences.getString("${sourcePrefix}base_url", kind.defaultBaseUrl) ?: kind.defaultBaseUrl
+        } else {
+            kind.defaultBaseUrl
+        }
         return ProviderProfile(
             kind = kind,
-            baseUrl = if (useStoredValues) {
-                preferences.getString("${sourcePrefix}base_url", kind.defaultBaseUrl) ?: kind.defaultBaseUrl
+            baseUrl = baseUrl,
+            customHeaders = if (agent == AgentKind.CLAUDE_CODE && kind == ProviderKind.CUSTOM) {
+                loadClaudeCustomHeaders(vault, baseUrl)
             } else {
-                kind.defaultBaseUrl
+                ""
             },
             model = model,
             hasSecret = vault.contains(kind.name),

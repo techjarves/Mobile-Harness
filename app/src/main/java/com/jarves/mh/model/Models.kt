@@ -164,6 +164,7 @@ data class ProviderProfile(
     val openRouterProviderOrder: String = "",
     /** Whether OpenRouter may use providers outside [openRouterProviderOrder]. */
     val openRouterAllowFallbacks: Boolean = true,
+    val customHeaders: String = "",
 ) {
     /** Effective base URL: fixed kinds always resolve to their constant, ignoring stored drift. */
     val resolvedBaseUrl: String get() = if (kind.fixedBaseUrl) kind.defaultBaseUrl else baseUrl
@@ -173,6 +174,25 @@ data class ProviderProfile(
             .map(String::trim)
             .filter(String::isNotBlank)
             .distinct()
+}
+
+/** Parses the same newline-delimited HTTP header format that Claude Code accepts. */
+internal fun parseCustomProviderHeaders(text: String): Map<String, String>? {
+    val headers = linkedMapOf<String, String>()
+    val names = mutableSetOf<String>()
+    val headerName = Regex("[!#\$%&'*+.^_`|~0-9A-Za-z-]+")
+    for (line in text.lineSequence().filter(String::isNotBlank)) {
+        val separator = line.indexOf(':')
+        if (separator <= 0) return null
+        val name = line.substring(0, separator).trim()
+        val value = line.substring(separator + 1).trim(' ', '\t')
+        if (!headerName.matches(name) || value.isEmpty() ||
+            value.any { it != '\t' && it !in ' '..'~' } ||
+            !names.add(name.lowercase(Locale.ROOT))
+        ) return null
+        headers[name] = value
+    }
+    return headers
 }
 
 enum class ProjectKind { PROJECT, QUICK_PROJECT }

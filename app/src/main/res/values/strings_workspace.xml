@@ -158,4 +158,20 @@
     <string name="ws_preview_external_blocked">External navigation is blocked in project preview</string>
     <string name="ws_open_url">Open URL</string>
     <string name="ws_refresh_preview">Refresh preview</string>
+    <string name="rea_on_phone">On this phone</string>
+    <string name="rea_companion">Companion</string>
+    <string name="rea_on_phone_help">REA analyzes the selected file on your phone. The first run downloads the REA tools.</string>
+    <string name="rea_analyze">Analyze with REA</string>
+    <string name="rea_companion_help">Pair with the REA companion. Only the file you select is sent to that host.</string>
+    <string name="rea_address">Companion address</string>
+    <string name="rea_pairing_token">Pairing token</string>
+    <string name="rea_connect">Connect</string>
+    <string name="rea_connected">Connected to REA %1$s</string>
+    <string name="rea_no_modes">The companion has no configured analyses.</string>
+    <string name="rea_choose_file">Choose a file</string>
+    <string name="rea_choose_mode">Choose an analysis</string>
+    <string name="rea_run">Run analysis</string>
+    <string name="rea_save_evidence">Save JSON</string>
+    <string name="rea_evidence">Evidence preview</string>
+    <string name="rea_failed">REA could not complete the request.</string>
 </resources>

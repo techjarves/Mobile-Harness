@@ -117,6 +117,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -124,6 +126,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class StartupStage { CHECKING, SETUP_REQUIRED, INSTALLING, MODEL_SETUP, INITIALIZING, READY, ERROR }
+
+private val ANTIGRAVITY_IDLE_AUTH_STATES = setOf(
+    AntigravityAuthStatus.SIGNED_IN,
+    AntigravityAuthStatus.SIGNED_OUT,
+    AntigravityAuthStatus.ERROR,
+)
 
 enum class ApiPingStatus { IDLE, PINGING, OK, FAILED }
 enum class AppUpdateStatus { AVAILABLE, PERMISSION_REQUIRED, DOWNLOADING, INSTALLING, ERROR }
@@ -228,12 +236,12 @@ internal fun sanitizeTerminalOutput(text: String): String = text
     .replace(ANSI_TERMINAL_SEQUENCE, "")
     .filter { it == '\n' || it == '\r' || it == '\t' || it.code >= 0x20 }
 
-private val ANTIGRAVITY_MODEL_EFFORT = Regex("^(.*)-(low|medium|high)$")
+private val ANTIGRAVITY_MODEL_EFFORT = Regex("^(.*)-(low|medium|high|xhigh)$")
 
 private fun antigravityEffortFromModel(model: String): String? =
     ANTIGRAVITY_MODEL_EFFORT.matchEntire(model)?.groupValues?.get(2)
 
-private fun antigravityModelWithEffort(model: String, effort: String): String? {
+internal fun antigravityModelWithEffort(model: String, effort: String): String? {
     val match = ANTIGRAVITY_MODEL_EFFORT.matchEntire(model) ?: return null
     return "${match.groupValues[1]}-$effort"
 }
@@ -477,17 +485,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .takeIf(String::isNotBlank)
         ?.let(AgentKind::fromStored)
         ?: initialAgentKind
+    private var antigravityModelRefresh: kotlinx.coroutines.Job? = null
+    private var attemptedAntigravityUpgrade = false
     private val antigravityAuthController = AntigravityAuthController(
         application,
         preferences.antigravitySignedIn,
         preferences.antigravityAccountEmail,
     ) { signedIn, email ->
+        if (!signedIn || preferences.antigravityAccountEmail != email.orEmpty()) {
+            preferences.clearAntigravityModelCache()
+        }
         preferences.antigravitySignedIn = signedIn
         preferences.antigravityAccountEmail = email.orEmpty()
         if (!signedIn) preferences.clearAgentConversations(AgentKind.ANTIGRAVITY)
-        // Load the models this account can use right away, so newer models (for example
-        // the ones Google AI Pro unlocks) show up without a manual refresh (#107, #109).
-        if (signedIn) viewModelScope.launch { refreshAntigravityModels(quiet = true) }
     }
     private val _state = MutableStateFlow(
         AppUiState(
@@ -603,7 +613,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { antigravityRuntime.events.collect(::onRuntimeEvent) }
         viewModelScope.launch {
             antigravityAuthController.state.collect { auth ->
-                _state.update { it.copy(antigravityAuth = auth) }
+                val previous = _state.value.antigravityAuth
+                val signedIn = auth.status == AntigravityAuthStatus.SIGNED_IN
+                val accountChanged = previous.accountEmail != auth.accountEmail
+                if (!signedIn || accountChanged) antigravityModelRefresh?.cancel()
+                _state.update { current ->
+                    val updated = current.copy(antigravityAuth = auth)
+                    if (signedIn && !accountChanged && previous.status == AntigravityAuthStatus.SIGNED_IN) {
+                        updated
+                    } else {
+                        updated.copy(
+                            antigravityModelsLoading = false,
+                            antigravityModels = if (signedIn) preferences.antigravityModels else emptyList(),
+                            antigravityModel = if (signedIn) preferences.antigravityModel else "",
+                        )
+                    }
+                }
+                if (signedIn && (accountChanged || previous.status != AntigravityAuthStatus.SIGNED_IN)) {
+                    refreshAntigravityModels(quiet = true)
+                }
                 auth.authorizationUrl?.takeIf { it != lastOpenedAntigravityAuthUrl }?.let { url ->
                     lastOpenedAntigravityAuthUrl = url
                     runCatching {
@@ -616,8 +644,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        if (antigravityAuthController.hasOfficialCredential() &&
-            (!preferences.antigravitySignedIn || preferences.antigravityAccountEmail.isBlank())
+        if (!preferences.antigravitySignedIn && antigravityAuthController.hasOfficialCredential() &&
+            installer.requiredAntigravityUpdate() == null
         ) {
             viewModelScope.launch { antigravityAuthController.beginLogin() }
         }
@@ -673,6 +701,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        viewModelScope.launch {
+            _state.map { current ->
+                current.startupStage == StartupStage.READY &&
+                    current.agentKind == AgentKind.ANTIGRAVITY &&
+                    current.agentInstalling == null && current.agentUpdating == null &&
+                    !current.agentUpdatesChecking && !current.isRunning &&
+                    current.apiPingStatus != ApiPingStatus.PINGING &&
+                    current.antigravityAuth.status in ANTIGRAVITY_IDLE_AUTH_STATES
+            }.distinctUntilChanged().collect { eligible ->
+                if (eligible && !attemptedAntigravityUpgrade) {
+                    attemptedAntigravityUpgrade = true
+                    installer.requiredAntigravityUpdate()?.let { update ->
+                        _state.update { it.copy(agentUpdates = it.agentUpdates + (AgentKind.ANTIGRAVITY to update)) }
+                        updateAgent(AgentKind.ANTIGRAVITY)
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             delay(3_000)
             refreshAntigravityModelsIfStale()
@@ -2427,6 +2473,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun finishOnboarding(profile: ProviderProfile, secret: String) {
+        if (_state.value.agentKind == AgentKind.CLAUDE_CODE && profile.kind == ProviderKind.CUSTOM) {
+            preferences.saveClaudeCustomHeaders(vault, profile)
+        }
         vault.put(profile.kind.name, secret)
         val saved = profile.copy(
             hasSecret = secret.isNotBlank() || vault.contains(profile.kind.name),
@@ -2482,6 +2531,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(toastMessage = str(R.string.vm_stop_agent_before_switching)) }
             return
         }
+        if (kind == AgentKind.ANTIGRAVITY) attemptedAntigravityUpgrade = false
         val selectingInitialAgent = !preferences.runtimeSetupComplete
         preferences.agentKind = kind.stableId
         if (selectingInitialAgent) preferences.primaryAgentKind = kind.stableId
@@ -2502,7 +2552,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Installs the other agent on demand (Settings) with live progress, then switches to it. */
     fun installAgent(kind: AgentKind) {
-        if (_state.value.agentInstalling != null) return
+        if (_state.value.agentInstalling != null || _state.value.agentUpdating != null) return
         if (_state.value.isRunning) {
             _state.update { it.copy(toastMessage = str(R.string.vm_stop_agent_before_switching)) }
             return
@@ -2588,11 +2638,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateAgent(kind: AgentKind) {
-        val update = _state.value.agentUpdates[kind] ?: return
-        if (_state.value.agentUpdating != null || _state.value.agentInstalling != null || _state.value.isRunning) return
+        val current = _state.value
+        val update = current.agentUpdates[kind] ?: return
+        if (current.agentUpdating != null || current.agentInstalling != null || current.isRunning) return
+        if (kind == AgentKind.ANTIGRAVITY) {
+            if (current.antigravityAuth.status !in ANTIGRAVITY_IDLE_AUTH_STATES ||
+                (current.agentKind == kind && current.apiPingStatus == ApiPingStatus.PINGING)
+            ) return
+            antigravityModelRefresh?.cancel()
+        }
         _state.update {
             it.copy(
                 agentUpdating = kind,
+                antigravityModelsLoading = if (kind == AgentKind.ANTIGRAVITY) false else it.antigravityModelsLoading,
                 agentUpdateMessage = str(R.string.vm_preparing_version, kind.localizedTitle(getApplication()), update.latestVersion),
                 agentUpdateProgress = 0f,
                 agentUpdateIndeterminate = false,
@@ -2645,11 +2703,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     agentUpdateBytesPerSecond = null,
                 )
             }
+            if (result.isSuccess && kind == AgentKind.ANTIGRAVITY) {
+                preferences.antigravityModelsRefreshedMillis = 0L
+                antigravityModelRefresh?.cancel()
+                _state.update { it.copy(antigravityModelsLoading = false) }
+                refreshAntigravityModels(quiet = true)
+            }
         }
     }
 
     fun startAntigravityLogin() {
-        if (_state.value.agentInstalling != null || _state.value.isRunning) return
+        if (_state.value.agentInstalling != null || _state.value.agentUpdating == AgentKind.ANTIGRAVITY ||
+            _state.value.isRunning
+        ) return
         lastOpenedAntigravityAuthUrl = null
         viewModelScope.launch { antigravityAuthController.beginLogin() }
     }
@@ -2679,7 +2745,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAntigravityEffort(effort: String) {
-        if (effort !in setOf("low", "medium", "high")) return
+        if (effort !in setOf("low", "medium", "high", "xhigh")) return
         val current = _state.value
         val matchingModel = antigravityModelWithEffort(current.antigravityModel, effort)
             ?.takeIf { candidate -> current.antigravityModels.isEmpty() || candidate in current.antigravityModels }
@@ -2710,9 +2776,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshAntigravityModels(quiet: Boolean = false) {
-        if (_state.value.antigravityModelsLoading || !installer.isAgentInstalled(AgentKind.ANTIGRAVITY)) return
+        val auth = _state.value.antigravityAuth
+        if (auth.status != AntigravityAuthStatus.SIGNED_IN || _state.value.antigravityModelsLoading ||
+            _state.value.agentUpdating == AgentKind.ANTIGRAVITY || !installer.isAgentInstalled(AgentKind.ANTIGRAVITY)
+        ) return
         _state.update { it.copy(antigravityModelsLoading = true) }
-        viewModelScope.launch(Dispatchers.IO) {
+        antigravityModelRefresh = viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 val runtime = installer.installedRuntime()
                 val workspace = File(getApplication<Application>().filesDir, "workspaces/antigravity-models").apply { mkdirs() }
@@ -2725,13 +2794,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     guestWorkspacePath = "/workspace/antigravity-models",
                     emulateHardLinks = false,
                 )
-                val finished = kotlinx.coroutines.withTimeoutOrNull(ANTIGRAVITY_MODELS_TIMEOUT_MS) {
-                    while (process.isAlive) delay(50)
-                    true
-                } ?: false
-                if (!finished) {
-                    process.destroyForcibly()
-                    error(str(R.string.vm_antigravity_list_models_failed))
+                try {
+                    val finished = kotlinx.coroutines.withTimeoutOrNull(ANTIGRAVITY_MODELS_TIMEOUT_MS) {
+                        while (process.isAlive) delay(50)
+                        true
+                    } ?: false
+                    check(finished) { str(R.string.vm_antigravity_list_models_failed) }
+                } finally {
+                    if (process.isAlive) process.destroyForcibly()
                 }
                 val exitCode = process.waitFor()
                 val output = (process as? NativeSpawnProcess)?.outputFile?.readTailText(MAX_PROCESS_OUTPUT_BYTES).orEmpty()
@@ -2745,6 +2815,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .also { check(it.isNotEmpty()) { str(R.string.vm_antigravity_no_models) } }
             }
             withContext(Dispatchers.Main) {
+                val currentAuth = _state.value.antigravityAuth
+                if (!preferences.antigravitySignedIn || currentAuth.status != AntigravityAuthStatus.SIGNED_IN ||
+                    currentAuth.accountEmail != auth.accountEmail
+                ) return@withContext
                 _state.update { current ->
                     result.fold(
                         onSuccess = { models ->
@@ -2934,7 +3008,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun discoverModels(profile: ProviderProfile, secret: String): ModelDiscoveryResult {
         val key = secret.ifBlank { vault.get(profile.kind.name).orEmpty() }
-        return providerApi.discoverModels(profile.resolvedBaseUrl, key, providerProtocolForAgent(profile, _state.value.agentKind))
+        val headers = com.jarves.mh.model.parseCustomProviderHeaders(profile.customHeaders)
+            ?: return ModelDiscoveryResult.Failure(str(R.string.provider_custom_headers_invalid))
+        return providerApi.discoverModels(
+            profile.resolvedBaseUrl, key, providerProtocolForAgent(profile, _state.value.agentKind), headers,
+        )
     }
 
     suspend fun validateProvider(
@@ -2943,6 +3021,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         models: List<com.jarves.mh.network.DiscoveredModel>,
     ): ConnectionValidation {
         val key = secret.ifBlank { vault.get(profile.kind.name).orEmpty() }
+        val headers = com.jarves.mh.model.parseCustomProviderHeaders(profile.customHeaders)
+            ?: return ConnectionValidation.Failure(str(R.string.provider_custom_headers_invalid))
         return providerApi.validate(
             profile.resolvedBaseUrl,
             profile.model,
@@ -2951,6 +3031,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             models,
             profile.openRouterProviderOrder,
             profile.openRouterAllowFallbacks,
+            headers,
         )
     }
 
@@ -2961,6 +3042,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun autoPingApi() {
         val profile = _state.value.provider
         if (_state.value.agentKind == AgentKind.CLAUDE_CODE && profile.kind == ProviderKind.CLAUDE) return
+        if (_state.value.agentKind == AgentKind.ANTIGRAVITY && installer.requiredAntigravityUpdate() != null) return
         pingApi()
     }
 
@@ -2987,6 +3069,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 emptyList(),
                 profile.openRouterProviderOrder,
                 profile.openRouterAllowFallbacks,
+                com.jarves.mh.model.parseCustomProviderHeaders(profile.customHeaders).orEmpty(),
             )
             when (result) {
                 is ConnectionValidation.Success -> _state.update {
@@ -3022,7 +3105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Sends a tiny hello to the agy CLI to prove it actually answers. Silent timeout inside. */
     fun testAntigravityConnection() {
-        if (_state.value.agentKind != AgentKind.ANTIGRAVITY) return
+        if (_state.value.agentKind != AgentKind.ANTIGRAVITY || _state.value.agentUpdating == AgentKind.ANTIGRAVITY) return
         if (_state.value.apiPingStatus == ApiPingStatus.PINGING) return
         if (_state.value.antigravityAuth.status != AntigravityAuthStatus.SIGNED_IN) {
             _state.update {
@@ -4625,6 +4708,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun reaTarget(path: String): com.jarves.mh.network.ReaTarget? {
+        val project = _state.value.activeProject ?: return null
+        val file = safeWorkspaceFile(project, path) ?: return null
+        val app = getApplication<Application>()
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+        return com.jarves.mh.network.ReaTarget(uri, file.name)
+    }
+
     fun shareWorkspaceFile(path: String) {
         val project = _state.value.activeProject ?: return
         runCatching {
@@ -4795,6 +4886,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendPrompt(prompt: String) {
         val project = state.value.activeProject ?: return
+        if (_state.value.agentKind == AgentKind.ANTIGRAVITY && _state.value.agentUpdating == AgentKind.ANTIGRAVITY) {
+            _state.update { it.copy(toastMessage = it.agentUpdateMessage) }
+            return
+        }
         if (_state.value.agentKind == AgentKind.ANTIGRAVITY &&
             _state.value.antigravityAuth.status != AntigravityAuthStatus.SIGNED_IN) {
             _state.update { it.copy(toastMessage = str(R.string.vm_antigravity_signin_before_task)) }

@@ -90,6 +90,10 @@ object RuntimeLaunchConfigBuilder {
                 environment["ANTHROPIC_MODEL"] = "claude-sonnet-4-6"
             }
         }
+        if (profile.kind == com.jarves.mh.model.ProviderKind.CUSTOM && profile.customHeaders.isNotBlank()) {
+            val headers = requireNotNull(com.jarves.mh.model.parseCustomProviderHeaders(profile.customHeaders))
+            environment["ANTHROPIC_CUSTOM_HEADERS"] = headers.entries.joinToString("\n") { (name, value) -> "$name: $value" }
+        }
         val runtimeModel = environment["ANTHROPIC_MODEL"] ?: profile.model
         if (profile.kind.protocol != com.jarves.mh.model.ProviderProtocol.CLAUDE_LOGIN) {
             environment["ANTHROPIC_DEFAULT_OPUS_MODEL"] = runtimeModel

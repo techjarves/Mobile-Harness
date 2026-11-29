@@ -1,6 +1,10 @@
 package com.jarves.mh.network
 
 import com.jarves.mh.model.ProviderProtocol
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +12,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProviderApiClientTest {
+    @Test
+    fun customHeadersAreSentForModelDiscoveryAndValidation() = runBlocking {
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            val worker = thread(isDaemon = true) {
+                repeat(3) {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 5_000
+                        val input = socket.getInputStream().bufferedReader()
+                        val firstLine = input.readLine()
+                        val headers = generateSequence(input::readLine).takeWhile(String::isNotEmpty).toList()
+                        val length = headers.firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
+                            ?.substringAfter(':')?.trim()?.toInt() ?: 0
+                        repeat(length) { input.read() }
+                        val hasHeader = headers.any { it.equals("X-Tenant: qa-workspace", ignoreCase = true) }
+                        val status = if (hasHeader) "200 OK" else "401 Unauthorized"
+                        val body = if (firstLine.startsWith("GET ")) {
+                            """{"data":[{"id":"qa-model"}]}"""
+                        } else {
+                            """{"content":[{"type":"text","text":"OK"}]}"""
+                        }
+                        val response = "HTTP/1.1 $status\r\nConnection: close\r\nContent-Length: ${body.length}\r\n\r\n$body"
+                        socket.getOutputStream().write(response.toByteArray())
+                    }
+                }
+            }
+            val api = ProviderApiClient()
+            val baseUrl = "http://127.0.0.1:${server.localPort}"
+            val headers = mapOf("X-Tenant" to "qa-workspace")
+            val protocol = ProviderProtocol.ANTHROPIC_GATEWAY
+            val discovery = api.discoverModels(baseUrl, "", protocol, headers)
+            assertEquals(listOf("qa-model"), (discovery as ModelDiscoveryResult.Success).models.map { it.id })
+            assertTrue(api.validate(baseUrl, "qa-model", "", protocol, emptyList(), customHeaders = headers)
+                is ConnectionValidation.Success)
+            assertTrue(api.validate(baseUrl, "qa-model", "", protocol, emptyList())
+                is ConnectionValidation.Failure)
+            worker.join(5_000)
+        }
+    }
+
     @Test
     fun openAiResponsesProbeUsesStructuredInputWithoutOutputCap() {
         val body = JSONObject(

@@ -208,6 +208,23 @@ Launch the application and follow the interactive setup wizard:
 
 <br />
 
+## Analyze artifacts with REA
+
+Open a project and go to **Files → Analyze with REA**, or choose the same action from a project's file menu. **On this phone** runs [REA](https://github.com/morluto/rea) inside the app's Linux runtime. The first analysis downloads pinned REA packages over the internet. Subsequent supported analyses can run offline, and the selected artifact stays on the phone.
+
+On-device analyses include archive and APK inventory, JavaScript and Electron, SQLite schema, .NET and PE metadata, Go and Rust metadata, and saved HAR, SAZ, and qlog recordings. Choose a ZIP snapshot for an extracted JavaScript or Electron directory. The app shows an evidence preview and can save the full returned JSON.
+
+Select **Companion** for analyses that require additional providers, such as JADX for APK class inspection or macOS tools for Mach-O inspection. On macOS or Linux, connect the phone by USB and run these commands from the repository:
+
+```sh
+adb reverse tcp:8765 tcp:8765
+python3 scripts/rea-companion.py
+```
+
+Enter `http://127.0.0.1:8765` and the pairing token printed by the companion. Choose a file and an analysis, then run it.
+
+The companion offers static inspections and saved recordings based on the installed REA release and configured providers. [REA's requirements](https://github.com/morluto/rea/blob/main/docs/reference/supported-targets.md) list the optional tools for APKs, WebAssembly, firmware, and packet captures. Uploads are limited to 256 MiB and the selected file is sent to the paired host. For a network connection, run the companion with `--host`, `--cert`, and `--key` and use an HTTPS address whose certificate Android trusts.
+
 ## Model Providers
 
 Mobile Harness uses Claude Code's Anthropic-compatible API protocol. You can connect official endpoints or route requests through compatible translation proxies:

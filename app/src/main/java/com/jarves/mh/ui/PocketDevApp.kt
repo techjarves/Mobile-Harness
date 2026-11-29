@@ -278,6 +278,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import com.jarves.mh.R
+import com.jarves.mh.network.ReaTarget
 import com.jarves.mh.ui.theme.AppLanguage
 import com.jarves.mh.ui.theme.AppThemeMode
 import androidx.compose.material.icons.filled.SmartToy
@@ -446,6 +447,7 @@ fun PocketDevApp(viewModel: MainViewModel = viewModel()) {
             onTerminalCancel = viewModel::cancelProjectTerminalCommand,
             onUseSuggestedProjectRoot = viewModel::useSuggestedProjectRoot,
             onExportProject = viewModel::exportActiveProject,
+            onReaTarget = viewModel::reaTarget,
             onAddAttachments = viewModel::addChatAttachments,
             onRemoveAttachment = viewModel::removePendingAttachment,
             onOpenAttachment = viewModel::openChatAttachment,
@@ -2479,14 +2481,7 @@ private fun RootScreenHost(
     var openBackup by rememberSaveable { mutableStateOf(false) }
 
     if (state.showWhatsNew) {
-        WhatsNewDialog(
-            onDismiss = viewModel::dismissWhatsNew,
-            onOpenBackup = {
-                viewModel.dismissWhatsNew()
-                openBackup = true
-                screen = RootScreen.SETTINGS
-            },
-        )
+        WhatsNewDialog(onDismiss = viewModel::dismissWhatsNew)
     }
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val terminalLines by viewModel.terminalLines.collectAsStateWithLifecycle()
@@ -2745,6 +2740,7 @@ private fun ProviderSetupScreen(
     var baseUrl by rememberSaveable { mutableStateOf(initial.baseUrl.ifBlank { initial.kind.defaultBaseUrl }) }
     var model by rememberSaveable { mutableStateOf(initial.model.ifBlank { initial.kind.defaultModel }) }
     var dshApi by rememberSaveable { mutableStateOf(initial.dshApi.ifBlank { "anthropic-messages" }) }
+    var customHeaders by remember(agentKind, initial.customHeaders) { mutableStateOf(initial.customHeaders) }
     var apiKey by rememberSaveable { mutableStateOf("") }
     var showAgentPicker by rememberSaveable { mutableStateOf(false) }
 
@@ -2815,6 +2811,7 @@ private fun ProviderSetupScreen(
                             selected = it
                             baseUrl = it.defaultBaseUrl
                             model = it.defaultModel
+                            customHeaders = ""
                             apiKey = ""
                         }
                     },
@@ -2829,8 +2826,11 @@ private fun ProviderSetupScreen(
                     model = model,
                     dshApi = dshApi,
                     apiKey = apiKey,
+                    customHeaders = customHeaders,
+                    onCustomHeaders = { customHeaders = it },
                     onBaseUrl = {
                         baseUrl = it
+                        customHeaders = ""
                         if (agentKind == AgentKind.DEEPSEEK_HARNESS && selected == ProviderKind.CUSTOM) {
                             dshApi = inferredDshApiForUrl(it)
                         }
@@ -2841,15 +2841,15 @@ private fun ProviderSetupScreen(
                     hasStoredSecret = initial.kind == selected && initial.hasSecret,
                     onDiscover = {
                         val url = if (selected.fixedBaseUrl) selected.defaultBaseUrl else baseUrl.trim()
-                        onDiscover(ProviderProfile(selected, url, model.trim(), dshApi = dshApi), apiKey)
+                        onDiscover(ProviderProfile(selected, url, model.trim(), dshApi = dshApi, customHeaders = customHeaders), apiKey)
                     },
                     onValidate = { models ->
                         val url = if (selected.fixedBaseUrl) selected.defaultBaseUrl else baseUrl.trim()
-                        onValidate(ProviderProfile(selected, url, model.trim(), dshApi = dshApi), apiKey, models)
+                        onValidate(ProviderProfile(selected, url, model.trim(), dshApi = dshApi, customHeaders = customHeaders), apiKey, models)
                     },
                     onSave = {
                         val url = if (selected.fixedBaseUrl) selected.defaultBaseUrl else baseUrl.trim()
-                        onSave(ProviderProfile(selected, url, model.trim(), dshApi = dshApi), apiKey)
+                        onSave(ProviderProfile(selected, url, model.trim(), dshApi = dshApi, customHeaders = customHeaders), apiKey)
                     },
                     onChangeAgent = { showAgentPicker = true },
                     onSkip = onSkip,
@@ -3205,6 +3205,8 @@ private fun ProviderCredentialsStep(
     model: String,
     dshApi: String = "anthropic-messages",
     apiKey: String,
+    customHeaders: String,
+    onCustomHeaders: (String) -> Unit,
     onBaseUrl: (String) -> Unit,
     onModel: (String) -> Unit,
     onDshApi: (String) -> Unit = {},
@@ -3405,6 +3407,14 @@ private fun ProviderCredentialsStep(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (agentKind == AgentKind.CLAUDE_CODE && provider == ProviderKind.CUSTOM) {
+                        CustomProviderHeadersField(customHeaders) {
+                            onCustomHeaders(it)
+                            status = null
+                            statusDetails = null
+                            models = emptyList()
+                        }
+                    }
                     if (agentKind == AgentKind.DEEPSEEK_HARNESS && provider in DSH_PROTOCOL_PROVIDERS && !provider.fixedProtocol) {
                         DshApiProtocolPicker(selected = dshApi, onSelected = { onDshApi(it); status = null })
                     }
@@ -4447,6 +4457,7 @@ private fun WorkspaceScreen(
     onTerminalCancel: () -> Unit,
     onUseSuggestedProjectRoot: () -> Unit,
     onExportProject: (Uri, ExportSelection) -> Unit,
+    onReaTarget: (String) -> ReaTarget?,
     onAddAttachments: (List<Uri>) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onOpenAttachment: (ChatAttachment) -> Unit,
@@ -4824,6 +4835,7 @@ private fun WorkspaceScreen(
                     loading = state.filesLoading,
                     suggestedProjectRoot = state.suggestedProjectRoot,
                     onRefresh = onRefreshFiles,
+                    onReaTarget = onReaTarget,
                     onLoadDirectory = onLoadProjectDirectory,
                     onOpenFile = onOpenFile,
                     onUseSuggestedProjectRoot = onUseSuggestedProjectRoot,
@@ -5966,8 +5978,12 @@ private fun FilesTab(
     gitRepository: Boolean = false,
     gitEnabled: Boolean = false,
     onCommitAndPush: (message: String) -> Unit = {},
+    onReaTarget: (String) -> ReaTarget?,
 ) {
     var expandedDirectories by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var showRea by remember { mutableStateOf(false) }
+    var reaTarget by remember { mutableStateOf<ReaTarget?>(null) }
+    if (showRea) ReaWorkspace(reaTarget) { showRea = false }
     var showCommitDialog by remember { mutableStateOf(false) }
     if (showCommitDialog) {
         var commitMessage by remember { mutableStateOf("") }
@@ -6087,6 +6103,13 @@ private fun FilesTab(
                     }
                 }
             }
+            if (!selectionMode) {
+                TextButton(onClick = { reaTarget = null; showRea = true }) {
+                    Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.rea_analyze))
+                }
+            }
             Spacer(Modifier.height(12.dp))
         }
         if (suggestedProjectRoot != null) {
@@ -6198,6 +6221,15 @@ private fun FilesTab(
                                     onUpload = { entryMenuOpen = false; onUploadInto(entry.path) },
                                 )
                             } else {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.rea_analyze)) },
+                                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                                    onClick = {
+                                        entryMenuOpen = false
+                                        reaTarget = onReaTarget(entry.path)
+                                        showRea = true
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.fm_share)) },
                                     leadingIcon = { Icon(Icons.Default.Share, null) },

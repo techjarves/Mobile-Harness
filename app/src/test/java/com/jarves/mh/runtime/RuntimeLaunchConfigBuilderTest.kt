@@ -9,6 +9,31 @@ import org.junit.Test
 
 class RuntimeLaunchConfigBuilderTest {
     @Test
+    fun claudeCustomGatewayReceivesNormalizedHeaders() {
+        val profile = ProviderProfile(
+            ProviderKind.CUSTOM,
+            "https://gateway.example",
+            "claude-model",
+            customHeaders = "X-Tenant:  example \r\nAuthorization: Bearer test:token",
+        )
+
+        val config = RuntimeLaunchConfigBuilder.build(profile)
+        assertEquals(
+            "X-Tenant: example\nAuthorization: Bearer test:token",
+            config.environment["ANTHROPIC_CUSTOM_HEADERS"],
+        )
+        assertNull(RuntimeLaunchConfigBuilder.build(profile.copy(kind = ProviderKind.ANTHROPIC))
+            .environment["ANTHROPIC_CUSTOM_HEADERS"])
+    }
+
+    @Test
+    fun malformedAndDuplicateCustomHeadersAreRejected() {
+        assertNull(com.jarves.mh.model.parseCustomProviderHeaders("X-Tenant example"))
+        assertNull(com.jarves.mh.model.parseCustomProviderHeaders("X-Tenant: one\nx-tenant: two"))
+        assertNull(com.jarves.mh.model.parseCustomProviderHeaders("X-Tenant: one\u0000two"))
+    }
+
+    @Test
     fun gatewayProfileUsesCustomBaseUrlAndModel() {
         val config = RuntimeLaunchConfigBuilder.build(
             ProviderProfile(ProviderKind.LLM_ROUTER, "https://gateway.example/", "model-a", true),

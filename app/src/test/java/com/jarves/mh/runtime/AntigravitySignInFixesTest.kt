@@ -9,6 +9,15 @@ import org.junit.Test
 
 class AntigravitySignInFixesTest {
     @Test
+    fun knownOlderAntigravityVersionsReceiveThePinnedUpdate() {
+        org.junit.Assert.assertTrue(isBelowAntigravityMinimum("1.1.27"))
+        org.junit.Assert.assertTrue(isBelowAntigravityMinimum("1.5.9"))
+        org.junit.Assert.assertFalse(isBelowAntigravityMinimum("1.5.20"))
+        org.junit.Assert.assertFalse(isBelowAntigravityMinimum("1.5.21"))
+        org.junit.Assert.assertFalse(isBelowAntigravityMinimum("1.10.0"))
+    }
+
+    @Test
     fun `license picker listing Google AI Pro is not a finished sign-in`() {
         val screen = "Antigravity CLI\nLicenses are provided by your organisation admin.\n" +
             "Select available license:\n> Google AI Pro (my-project)\n  Free tier"

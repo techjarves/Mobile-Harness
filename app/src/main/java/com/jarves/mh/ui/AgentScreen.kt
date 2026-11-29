@@ -87,7 +87,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -243,6 +245,7 @@ fun AgentScreen(
     var openRouterAllowFallbacks by rememberSaveable(state.provider.openRouterAllowFallbacks) {
         mutableStateOf(state.provider.openRouterAllowFallbacks)
     }
+    var customHeaders by remember(state.provider.customHeaders) { mutableStateOf(state.provider.customHeaders) }
     var apiKey by rememberSaveable(selectedKind) { mutableStateOf(getSavedApiKey(selectedKind)) }
     var savedKeys by remember(selectedKind, state.activeApiKeyName) {
         mutableStateOf(getSavedApiKeys(selectedKind))
@@ -334,6 +337,7 @@ fun AgentScreen(
                 dshApi = dshApi,
                 openRouterProviderOrder = openRouterProviderOrder,
                 openRouterAllowFallbacks = openRouterAllowFallbacks,
+                customHeaders = customHeaders,
             )
             when (val result = onDiscoverModels(profile, effectiveKey)) {
                 is ModelDiscoveryResult.Success -> {
@@ -1045,6 +1049,7 @@ fun AgentScreen(
                         openRouterProviderOrder = openRouterProviderOrder,
                         openRouterAllowFallbacks = openRouterAllowFallbacks,
                         apiKey = apiKey,
+                        customHeaders = customHeaders,
                         models = models,
                         isDiscovering = isDiscovering,
                         isValidating = isValidating,
@@ -1063,6 +1068,11 @@ fun AgentScreen(
                             dshApi = defaultDshApiForProvider(kind)
                             openRouterProviderOrder = ""
                             openRouterAllowFallbacks = true
+                            customHeaders = if (kind == state.provider.kind && baseUrl == state.provider.baseUrl) {
+                                state.provider.customHeaders
+                            } else {
+                                ""
+                            }
                             models = emptyList()
                             modelSearch = ""
                             showModels = false
@@ -1073,6 +1083,7 @@ fun AgentScreen(
                         },
                         onBaseUrl = {
                             baseUrl = it
+                            customHeaders = ""
                             if (state.agentKind == AgentKind.DEEPSEEK_HARNESS && selectedKind == ProviderKind.CUSTOM) {
                                 dshApi = inferredDshApiForUrl(it)
                             }
@@ -1082,6 +1093,13 @@ fun AgentScreen(
                             keyConnectionStatuses = emptyMap()
                         },
                         onModel = { model = it; status = null; statusProviderMessage = null; keyConnectionStatuses = emptyMap() },
+                        onCustomHeaders = {
+                            customHeaders = it
+                            models = emptyList()
+                            status = null
+                            statusProviderMessage = null
+                            keyConnectionStatuses = emptyMap()
+                        },
                         onDshApi = { dshApi = it; status = null; statusProviderMessage = null; keyConnectionStatuses = emptyMap() },
                         onOpenRouterProviderOrder = {
                             openRouterProviderOrder = it
@@ -1144,6 +1162,7 @@ fun AgentScreen(
                                     dshApi = dshApi,
                                     openRouterProviderOrder = openRouterProviderOrder,
                                     openRouterAllowFallbacks = openRouterAllowFallbacks,
+                                    customHeaders = customHeaders,
                                 )
                                 if (kind == ProviderKind.CLAUDE) {
                                     onSaveProvider(profile, apiKey.trim())
@@ -1434,6 +1453,7 @@ private fun AgentAntigravityCard(
                         "low" -> stringResource(R.string.st_effort_low_caption)
                         "medium" -> stringResource(R.string.st_effort_medium_caption)
                         "high" -> stringResource(R.string.st_effort_high_caption)
+                        "xhigh" -> stringResource(R.string.st_effort_extra_high)
                         else -> stringResource(R.string.st_effort_medium_caption)
                     }
                     Row(
@@ -1465,7 +1485,13 @@ private fun AgentAntigravityCard(
                             modifier = Modifier.padding(3.dp),
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            listOf("low", "medium", "high").forEach { effort ->
+                            val extraHigh = antigravityModelWithEffort(state.antigravityModel, "xhigh")
+                            val efforts = if (extraHigh != null && extraHigh in state.antigravityModels) {
+                                listOf("low", "medium", "high", "xhigh")
+                            } else {
+                                listOf("low", "medium", "high")
+                            }
+                            efforts.forEach { effort ->
                                 val isSelected = state.antigravityEffort == effort
                                 Surface(
                                     shape = RoundedCornerShape(9.dp),
@@ -1483,6 +1509,7 @@ private fun AgentAntigravityCard(
                                                 "low" -> stringResource(R.string.st_effort_low)
                                                 "medium" -> stringResource(R.string.st_effort_medium)
                                                 "high" -> stringResource(R.string.st_effort_high)
+                                                "xhigh" -> stringResource(R.string.st_effort_extra_high)
                                                 else -> effort
                                             },
                                             fontSize = 12.sp,
@@ -1552,6 +1579,32 @@ private fun AgentAntigravityCard(
 }
 
 @Composable
+internal fun CustomProviderHeadersField(value: String, onValueChange: (String) -> Unit) {
+    val invalid = remember(value) { com.jarves.mh.model.parseCustomProviderHeaders(value) == null }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(stringResource(R.string.provider_custom_headers)) },
+        supportingText = {
+            Text(stringResource(if (invalid) R.string.provider_custom_headers_invalid else R.string.provider_custom_headers_help))
+        },
+        isError = invalid,
+        minLines = 2,
+        maxLines = 4,
+        visualTransformation = VisualTransformation { text ->
+            val masked = text.text.split('\n').joinToString("\n") { line ->
+                val separator = line.indexOf(':')
+                if (separator < 0) line else line.take(separator + 1) + "•".repeat(line.length - separator - 1)
+            }
+            TransformedText(AnnotatedString(masked), OffsetMapping.Identity)
+        },
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+    )
+}
+
+@Composable
 private fun AgentProviderCard(
     onTest: () -> Unit = {},
     state: AppUiState,
@@ -1562,6 +1615,7 @@ private fun AgentProviderCard(
     openRouterProviderOrder: String,
     openRouterAllowFallbacks: Boolean,
     apiKey: String,
+    customHeaders: String,
     models: List<DiscoveredModel>,
     isDiscovering: Boolean,
     isValidating: Boolean,
@@ -1575,6 +1629,7 @@ private fun AgentProviderCard(
     newKeyVisible: Boolean,
     onProvider: (ProviderKind) -> Unit,
     onBaseUrl: (String) -> Unit,
+    onCustomHeaders: (String) -> Unit,
     onModel: (String) -> Unit,
     onDshApi: (String) -> Unit,
     onOpenRouterProviderOrder: (String) -> Unit,
@@ -1698,6 +1753,9 @@ private fun AgentProviderCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                         )
+                        if (selectedKind == ProviderKind.CUSTOM && state.agentKind == AgentKind.CLAUDE_CODE) {
+                            CustomProviderHeadersField(customHeaders, onCustomHeaders)
+                        }
                         if (selectedKind == ProviderKind.LLM_ROUTER) {
                             OutlinedTextField(
                                 value = openRouterProviderOrder,
