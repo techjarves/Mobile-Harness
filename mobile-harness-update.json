@@ -1,12 +1,12 @@
 {
-  "versionCode": 11,
-  "versionName": "1.0.10",
-  "notes": "New Backup & Restore in Settings saves your projects, files, chats and settings into one file. Add a password to also save API keys and logins. Restoring adds projects next to the ones you already have, and after a reinstall you can restore from the setup screen. A What's New screen now shows after updates.",
+  "versionCode": 12,
+  "versionName": "1.0.11",
+  "notes": "Analyze files with REA directly on your phone. Antigravity now installs or upgrades to CLI 1.5.20 and refreshes available models. Claude Code gains custom HTTP headers and WebSearch, and handles provider errors without mistaking ordinary tool output for authentication failures. This update also improves DeepSeek recovery, runtime downloads, and APK signing.",
   "artifacts": {
     "online": {
-      "url": "https://github.com/techjarves/Mobile-Harness/releases/download/v1.0.10/mobile-harness-online.apk",
-      "sha256": "5d3b15a0ae51c537a9a13893da1b3bb017067e4227707d72f3f30b2cf4ba58b2",
-      "sizeBytes": 89486745
+      "url": "https://github.com/techjarves/Mobile-Harness/releases/download/v1.0.11/mobile-harness-online.apk",
+      "sha256": "5edd756432888c1815e8a36921cb755590763ba81778157ee4a8d03c036f882a",
+      "sizeBytes": 47913904
     }
   }
 }
