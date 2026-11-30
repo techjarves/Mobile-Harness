@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">Delete this project?</string>
     <string name="ws_delete_project_desc">Its chats, files, attachments, changes, and terminal history will be permanently removed.</string>
     <string name="ws_history">History</string>
+    <string name="ws_chats">Chats</string>
     <string name="ws_project_chats">Project chats</string>
     <string name="ws_allow_app_installs">Allow app installs to run Android projects</string>
     <string name="ws_destructive_title">Run potentially destructive command?</string>
@@ -174,4 +175,13 @@
     <string name="rea_save_evidence">Save JSON</string>
     <string name="rea_evidence">Evidence preview</string>
     <string name="rea_failed">REA could not complete the request.</string>
+    <string name="ws_git_view_diff">View Git diff</string>
+    <string name="ws_git_staged">Staged</string>
+    <string name="ws_git_modified">Modified</string>
+    <string name="ws_git_untracked">Untracked</string>
+    <string name="ws_git_conflicted">Conflict</string>
+    <string name="ws_git_working">Working tree</string>
+    <string name="ws_git_no_diff">This file has no text diff.</string>
+    <string name="ws_git_diff_failed">Could not load this file’s Git diff.</string>
+    <string name="ws_git_diff_truncated">The diff is too long to show in full.</string>
 </resources>

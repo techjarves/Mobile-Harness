@@ -1594,6 +1594,8 @@ class RuntimeInstaller(private val context: Context) {
         ptyRows: Int = 40,
         ptyColumns: Int = 120,
         fakeRoot: Boolean = true,
+        extraBinds: List<Pair<File, String>> = emptyList(),
+        prepareAgentWorkspace: Boolean = true,
     ): Process {
         check(ensureRootfsCompatibilityLinks()) { "Core runtime has an invalid Linux filesystem layout" }
         require(
@@ -1602,10 +1604,12 @@ class RuntimeInstaller(private val context: Context) {
         ) { "Invalid project workspace path" }
         workspace.mkdirs()
         File(rootfs, guestWorkspacePath.removePrefix("/")).mkdirs()
-        // Self-heal devices whose Android tools were installed by an older app
-        // version before the global AAPT2 override was persisted.
-        writeAndroidGradleConfiguration(rootfs)
-        ensureWorkspaceTrust(guestWorkspacePath)
+        if (prepareAgentWorkspace) {
+            // Self-heal devices whose Android tools were installed by an older app
+            // version before the global AAPT2 override was persisted.
+            writeAndroidGradleConfiguration(rootfs)
+            ensureWorkspaceTrust(guestWorkspacePath)
+        }
         val bridge = File(context.filesDir, "runtime-bridge").apply { mkdirs() }
         val args = buildList {
             add(proot.absolutePath)
@@ -1632,6 +1636,10 @@ class RuntimeInstaller(private val context: Context) {
             add("${workspace.absolutePath}:$guestWorkspacePath")
             add("-b")
             add("${bridge.absolutePath}:/pocket-bridge")
+            for ((source, target) in extraBinds) {
+                add("-b")
+                add("${source.absolutePath}:$target")
+            }
             add("-w")
             add(guestWorkspacePath)
             addAll(guestCommand)

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_settings_summary">Connect tools to your coding agents</string>
+    <string name="mcp_add_server">Add server</string>
+    <string name="mcp_import_json">Import MCP JSON</string>
+    <string name="mcp_edit_server">Edit server</string>
+    <string name="mcp_remove_server">Remove server</string>
+    <string name="mcp_remove_confirm">Remove %1$s from your MCP servers?</string>
+    <string name="mcp_empty_list">No MCP servers added yet.</string>
+    <string name="mcp_operation_failed">Could not complete the MCP operation.</string>
+    <string name="mcp_connection_test">Test connection</string>
+    <string name="mcp_testing">Testing…</string>
+    <string name="mcp_tools_found">Connected · %1$d tools found</string>
+    <string name="mcp_server_options">Options for %1$s</string>
+    <string name="mcp_remote_http">Remote HTTP</string>
+    <string name="mcp_local_stdio">Local command</string>
+    <string name="mcp_legacy_transport">Claude Code configuration</string>
+    <string name="mcp_server_name">Server name</string>
+    <string name="mcp_endpoint">MCP endpoint URL</string>
+    <string name="mcp_bearer">Bearer token (optional)</string>
+    <string name="mcp_command">Executable or command</string>
+    <string name="mcp_args">Arguments (one per line)</string>
+    <string name="mcp_enable_for">Enable for</string>
+    <string name="mcp_advanced">Advanced settings</string>
+    <string name="mcp_headers">HTTP headers (JSON)</string>
+    <string name="mcp_environment">Environment variables (JSON)</string>
+    <string name="mcp_json_label">MCP configuration JSON</string>
+</resources>

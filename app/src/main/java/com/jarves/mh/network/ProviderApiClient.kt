@@ -199,9 +199,11 @@ class ProviderApiClient(private val context: Context? = null) {
                 }
                 openCodeGoHeaders(endpoint, "ses_${UUID.randomUUID().toString().replace("-", "")}")
                     .forEach { (name, value) -> setRequestProperty(name, value) }
-                if (apiKey.isNotBlank() && protocol != ProviderProtocol.OPENROUTER && protocol != ProviderProtocol.OPENAI_CHAT && protocol != ProviderProtocol.OPENAI_RESPONSES) {
-                    setRequestProperty("x-api-key", apiKey)
+                if (protocol != ProviderProtocol.OPENROUTER && protocol != ProviderProtocol.OPENAI_CHAT &&
+                    protocol != ProviderProtocol.OPENAI_RESPONSES
+                ) {
                     setRequestProperty("anthropic-version", "2023-06-01")
+                    if (apiKey.isNotBlank()) setRequestProperty("x-api-key", apiKey)
                 }
                 if (customHeaders.isNotEmpty()) {
                     instanceFollowRedirects = false

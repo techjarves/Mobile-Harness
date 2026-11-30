@@ -317,6 +317,7 @@ class AntigravityRuntimeBridge(
         prompt: String,
         conversationHistory: List<ChatMessage>,
         provider: ProviderProfile,
+        selectedSkill: String?,
     ): String = withContext(Dispatchers.IO + NonCancellable) {
         val sessionId = UUID.randomUUID().toString()
         val sessionStartedAtMillis = System.currentTimeMillis()
@@ -333,6 +334,7 @@ class AntigravityRuntimeBridge(
             return@withContext sessionId
         }
 
+        var skillSession: AgentSkillSession? = null
         runCatching {
             RuntimeTaskController.stopAction = {
                 userStopRequested = true
@@ -344,6 +346,10 @@ class AntigravityRuntimeBridge(
             val workspace = checkpoints.ensureWorkspace(projectId)
             checkpoints.createCheckpoint(projectId, workspace)
             val before = checkpoints.snapshot(workspace)
+            val guestWorkspace = "/workspace/$projectSlug"
+            skillSession = AgentSkillSession.prepare(context, installed, com.jarves.mh.model.AgentKind.ANTIGRAVITY,
+                projectId, workspace, guestWorkspace, selectedSkill)
+            val selectedPrompt = skillSession?.prompt(prompt, selectedSkill) ?: prompt
             val command = antigravityCommand(model(), effort(), conversationId(projectId))
             val process = installer.process(
                 installed.proot,
@@ -351,14 +357,15 @@ class AntigravityRuntimeBridge(
                 workspace,
                 emptyMap(),
                 command,
-                guestWorkspacePath = "/workspace/$projectSlug",
+                guestWorkspacePath = guestWorkspace,
+                extraBinds = skillSession?.binds.orEmpty(),
                 emulateHardLinks = false,
             )
             activeProcess = process
             if (userStopRequested) process.destroy()
             val request = JSONObject()
                 .put("event", "user")
-                .put("message", JSONObject().put("content", antigravityWorkspacePrompt(projectSlug, prompt)))
+                .put("message", JSONObject().put("content", antigravityWorkspacePrompt(projectSlug, selectedPrompt)))
                 .toString() + "\n"
             process.outputStream.write(request.toByteArray())
             process.outputStream.flush()
@@ -486,6 +493,7 @@ class AntigravityRuntimeBridge(
             if (userStopRequested) cancelForegroundRuntime()
             else finishForegroundRuntime(false, projectSlug, message)
         }
+        skillSession?.close()
         activeProcess = null
         activeSessionId = null
         activeProjectSlug = ""

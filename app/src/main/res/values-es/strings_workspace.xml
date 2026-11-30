@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">¿Eliminar este proyecto?</string>
     <string name="ws_delete_project_desc">Sus chats, archivos, adjuntos, cambios e historial de la terminal se eliminarán de forma permanente.</string>
     <string name="ws_history">Historial</string>
+    <string name="ws_chats">Chats</string>
     <string name="ws_project_chats">Chats del proyecto</string>
     <string name="ws_allow_app_installs">Permite la instalación de apps para ejecutar proyectos de Android</string>
     <string name="ws_destructive_title">¿Ejecutar un comando potencialmente destructivo?</string>

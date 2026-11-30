@@ -74,6 +74,27 @@ internal class OnDeviceRea(private val context: Context) {
         }
     }
 
+    suspend fun prepareSkill(): File = withContext(Dispatchers.IO) {
+        jobs.withLock {
+            val runtime = installer.installedRuntime()
+            val job = Files.createTempDirectory(context.cacheDir.toPath(), "rea-setup-").toFile()
+            try {
+                check(File(job, "home").mkdir())
+                ensureInstalled(runtime, job)
+                File(runtime.rootfs, installedPrefix.removePrefix("/") + "/node_modules/rea-agents/skills/" + REA_SKILL)
+                    .also { check(File(it, "SKILL.md").isFile) { "REA skill files are missing." } }
+            } finally {
+                job.deleteRecursively()
+            }
+        }
+    }
+
+    fun skillInstalled(): Boolean {
+        val runtime = runCatching { installer.installedRuntime() }.getOrNull() ?: return false
+        val install = File(runtime.rootfs, installedPrefix.removePrefix("/"))
+        return File(install, ".installed").takeIf(File::isFile)?.readText() == version && File(install, entrypoint).isFile
+    }
+
     private suspend fun ensureInstalled(runtime: InstalledRuntime, job: File) {
         val install = File(runtime.rootfs, installedPrefix.removePrefix("/"))
         val marker = File(install, ".installed")
@@ -109,15 +130,17 @@ internal class OnDeviceRea(private val context: Context) {
         }
     }
 
-    private fun installAndroidProcessAdapter(job: File) {
+    internal fun installAndroidProcessAdapter(job: File, fakeRoot: Boolean = false) {
         val tools = File(job, "bin").apply { mkdir() }
         // Ubuntu procps probes procfs files Android hides. Use the real app UID and
         // Android's process list so REA can still verify ownership before spawning workers.
+        val ps = "/system/bin/toybox ps -w -u ${android.os.Process.myUid()} -o PID=,PPID=,PGID=,UID=,STAT=,CMDLINE="
+        val command = if (fakeRoot) "$ps | /usr/bin/sed -E 's/^([[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+)[0-9]+/\\1" + "0/'" else "exec $ps"
         File(tools, "ps").apply {
             writeText("""
                 |#!/bin/sh
                 |if [ "${'$'}#" -eq 2 ] && [ "${'$'}1" = "-axo" ] && [ "${'$'}2" = "pid=,ppid=,pgid=,uid=,stat=,command=" ]; then
-                |    exec /system/bin/toybox ps -w -u ${android.os.Process.myUid()} -o PID=,PPID=,PGID=,UID=,STAT=,CMDLINE=
+                |    $command
                 |fi
                 |exec /usr/bin/ps "${'$'}@"
             """.trimMargin() + "\n")
@@ -235,13 +258,13 @@ internal class OnDeviceRea(private val context: Context) {
     private data class Command(val label: String, val executable: String, val flags: List<String> = emptyList())
 
     companion object {
-        private const val version = "6.7.0"
-        private const val installedPrefix = "/opt/mobile-harness-rea-$version"
+        internal const val version = "6.7.0"
+        internal const val installedPrefix = "/opt/mobile-harness-rea-$version"
         private const val stagingPrefix = "$installedPrefix.installing"
         private const val guestWork = "/workspace/rea-job"
         private const val node = "/usr/local/bin/node"
         private const val npm = "/usr/local/lib/nodejs/lib/node_modules/npm/bin/npm-cli.js"
-        private const val entrypoint = "node_modules/rea-agents/scripts/rea.mjs"
+        internal const val entrypoint = "node_modules/rea-agents/scripts/rea.mjs"
         private const val maxTargetBytes = 256L * 1024 * 1024
         private const val maxResultBytes = 8L * 1024 * 1024
         private val jobs = Mutex()

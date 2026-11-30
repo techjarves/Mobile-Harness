@@ -59,7 +59,7 @@ class DshRuntimeBridge(
     @Volatile private var foregroundResultPosted: Boolean = false
     @Volatile private var lastThinkingUpdateAt: Long = 0L
 
-    override suspend fun startSession(projectId: String, projectSlug: String, projectKind: ProjectKind, prompt: String, conversationHistory: List<ChatMessage>, provider: ProviderProfile): String = withContext(Dispatchers.IO + NonCancellable) {
+    override suspend fun startSession(projectId: String, projectSlug: String, projectKind: ProjectKind, prompt: String, conversationHistory: List<ChatMessage>, provider: ProviderProfile, selectedSkill: String?): String = withContext(Dispatchers.IO + NonCancellable) {
         val sessionId = UUID.randomUUID().toString()
         finishedSessions.remove(sessionId)
         activeSessionId = sessionId
@@ -86,6 +86,7 @@ class DshRuntimeBridge(
             return@withContext sessionId
         }
 
+        var skillSession: AgentSkillSession? = null
         var openRouterGateway: OpenRouterRoutingGateway? = null
         runCatching {
             RuntimeTaskController.stopAction = {
@@ -133,8 +134,11 @@ class DshRuntimeBridge(
             if (route.keyEnv != FALLBACK_KEY_ENV) environment.remove(FALLBACK_KEY_ENV)
 
             val guestWorkspacePath = "/workspace/$projectSlug"
-            val contextPrompt = buildContextPrompt(prompt, conversationHistory, guestWorkspacePath, projectKind)
-            val command = listOf("/usr/local/bin/dsh", "--profile", "sdk")
+            skillSession = AgentSkillSession.prepare(context, installed, com.jarves.mh.model.AgentKind.DEEPSEEK_HARNESS,
+                projectId, workspace, guestWorkspacePath, selectedSkill)
+            val request = skillSession?.prompt(prompt, selectedSkill) ?: prompt
+            val contextPrompt = buildContextPrompt(request, conversationHistory, guestWorkspacePath, projectKind)
+            val command = listOf("/usr/local/bin/dsh", "--profile", "sdk") + skillSession?.arguments.orEmpty()
             Log.d("DshBridge", "Route: ${route.name}, Model: ${provider.model}")
             val taskStartedAt = android.os.SystemClock.elapsedRealtime()
             var attemptPrompt = contextPrompt
@@ -149,6 +153,7 @@ class DshRuntimeBridge(
                     environment,
                     command,
                     guestWorkspacePath = guestWorkspacePath,
+                    extraBinds = skillSession?.binds.orEmpty(),
                     // dsh's editor saves through an atomic temp-file rename. PRoot's
                     // hard-link emulation turns that rename into a dangling `.l2s`
                     // symlink after the temp file is removed, losing the real file.
@@ -168,7 +173,7 @@ class DshRuntimeBridge(
                 Log.d("DshBridge", "SDK process exited with code $exit")
                 // dsh sometimes exits in the middle of a long task without a turn end or an
                 // error (#89). Instead of making the user type "continue", resume the same
-                // task automatically a few times; files written so far are already on disk.
+                // task automatically a few times if it has not started running tools.
                 if (!shouldAutoContinueDsh(sdkResult, userStopRequested, autoContinues)) break
                 autoContinues++
                 Log.w("DshBridge", "SDK exited mid-turn (code $exit); auto-continue $autoContinues")
@@ -180,7 +185,7 @@ class DshRuntimeBridge(
                     ),
                 )
                 attemptPrompt = buildContextPrompt(
-                    dshContinuationPrompt(prompt),
+                    skillSession?.prompt(dshContinuationPrompt(prompt), selectedSkill) ?: dshContinuationPrompt(prompt),
                     conversationHistory,
                     guestWorkspacePath,
                     projectKind,
@@ -216,7 +221,11 @@ class DshRuntimeBridge(
                             append("DeepSeek Harness stopped unexpectedly (exit code $exit) after $minutes min without finishing the task.")
                             if (autoContinues > 0) append(" It was resumed $autoContinues times.")
                             sdkResult.diagnostic.takeIf(String::isNotBlank)?.let { append(" Last output: ").append(it.take(300)) }
-                            append(" Your files were kept; send \"continue\" to resume.")
+                            if (sdkResult.sawToolActivity) {
+                                append(' ').append(AppStrings.get(context, R.string.rt_dsh_review_before_continue))
+                            } else {
+                                append(" Your files were kept; send \"continue\" to resume.")
+                            }
                         }
                     },
                 )
@@ -235,6 +244,7 @@ class DshRuntimeBridge(
                 )
             }
         }
+        skillSession?.close()
         openRouterGateway?.close()
         activeProcess = null
         activeSessionId = null
@@ -260,6 +270,7 @@ class DshRuntimeBridge(
         var sawRunning = false
         var completed = false
         var sawActivity = false
+        var sawToolActivity = false
         var shutdownSent = false
         var shutdownSentAt = 0L
         var forcedShutdown = false
@@ -342,12 +353,14 @@ class DshRuntimeBridge(
                 }
                 is DshSdkProtocolEvent.ToolStarted -> {
                     sawActivity = true
+                    sawToolActivity = true
                     eventBus.emit(
                         RuntimeEvent.ToolStarted(sessionId, protocolEvent.name, protocolEvent.detail),
                     )
                 }
                 is DshSdkProtocolEvent.ToolCompleted -> {
                     sawActivity = true
+                    sawToolActivity = true
                     eventBus.emit(
                         RuntimeEvent.ToolCompleted(sessionId, protocolEvent.name, protocolEvent.summary),
                     )
@@ -432,6 +445,7 @@ class DshRuntimeBridge(
             completed = completed,
             failure = failure,
             sawActivity = sawActivity,
+            sawToolActivity = sawToolActivity,
             diagnostic = diagnosticLines.joinToString(" | "),
         )
     }
@@ -756,6 +770,7 @@ internal data class DshSdkRunResult(
     val completed: Boolean,
     val failure: String,
     val sawActivity: Boolean = false,
+    val sawToolActivity: Boolean = false,
     val diagnostic: String = "",
 )
 
@@ -765,10 +780,10 @@ private const val DSH_AUTO_CONTINUE_DELAY_MS = 2_000L
 /** dsh's own per-read idle limit is five minutes; long reasoning on slow links outlived it (#89). */
 internal const val DSH_STREAM_IDLE_TIMEOUT_MS = 30 * 60_000L
 
-/** True when dsh worked on the task and then exited without a turn end, an error or a user stop. */
+/** A new process cannot know which tool actions a previous process already performed. */
 internal fun shouldAutoContinueDsh(result: DshSdkRunResult, userStopped: Boolean, continuesSoFar: Int): Boolean =
     !userStopped && !result.completed && result.failure.isBlank() && result.sawActivity &&
-        continuesSoFar < MAX_DSH_AUTO_CONTINUES
+        !result.sawToolActivity && continuesSoFar < MAX_DSH_AUTO_CONTINUES
 
 internal fun dshContinuationPrompt(originalPrompt: String): String = buildString {
     appendLine("Your previous run on this task stopped unexpectedly before you finished.")

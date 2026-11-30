@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">Διαγραφή αυτού του έργου;</string>
     <string name="ws_delete_project_desc">Οι συνομιλίες, τα αρχεία, τα συνημμένα, οι αλλαγές και το ιστορικό τερματικού του θα διαγραφούν οριστικά.</string>
     <string name="ws_history">Ιστορικό</string>
+    <string name="ws_chats">Συνομιλίες</string>
     <string name="ws_project_chats">Συνομιλίες έργου</string>
     <string name="ws_allow_app_installs">Επιτρέψτε εγκαταστάσεις εφαρμογών για εκτέλεση έργων Android</string>
     <string name="ws_destructive_title">Εκτέλεση εντολής που μπορεί να προκαλέσει ζημιά;</string>

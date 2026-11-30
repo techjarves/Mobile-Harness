@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">هل تريد حذف هذا المشروع؟</string>
     <string name="ws_delete_project_desc">ستُزال محادثاته وملفاته ومرفقاته وتغييراته وسجل الطرفية نهائيًا.</string>
     <string name="ws_history">السجل</string>
+    <string name="ws_chats">المحادثات</string>
     <string name="ws_project_chats">محادثات المشروع</string>
     <string name="ws_allow_app_installs">اسمح بتثبيت التطبيقات لتشغيل مشاريع Android</string>
     <string name="ws_destructive_title">هل تريد تشغيل أمر قد يكون مدمرًا؟</string>

@@ -26,6 +26,11 @@ class DshRecoveryTest {
     }
 
     @Test
+    fun `interrupted runs that started a tool require explicit continuation`() {
+        assertFalse(shouldAutoContinueDsh(interrupted.copy(sawToolActivity = true), userStopped = false, continuesSoFar = 0))
+    }
+
+    @Test
     fun `continuation prompt carries the original request`() {
         val prompt = dshContinuationPrompt("Build a todo app")
         assertTrue(prompt.contains("stopped unexpectedly"))

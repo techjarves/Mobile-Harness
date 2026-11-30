@@ -59,6 +59,9 @@ import com.jarves.mh.runtime.AntigravityAuthState
 import com.jarves.mh.runtime.AntigravityAuthStatus
 import com.jarves.mh.runtime.AntigravityRuntimeBridge
 import com.jarves.mh.runtime.NativeSpawnProcess
+import com.jarves.mh.runtime.WorkspaceGit
+import com.jarves.mh.runtime.WorkspaceGitDiff
+import com.jarves.mh.runtime.WorkspaceGitStatus
 import com.jarves.mh.runtime.RuntimeInstallProgress
 import com.jarves.mh.runtime.RuntimeInstaller
 import com.jarves.mh.runtime.RuntimeSetupController
@@ -263,6 +266,7 @@ private data class RuntimeRetryRequest(
     val prompt: String,
     val history: List<ChatMessage>,
     val provider: ProviderProfile,
+    val selectedSkill: String?,
 )
 
 data class QueuedFollowUp(
@@ -270,6 +274,7 @@ data class QueuedFollowUp(
     val projectId: String,
     val prompt: String,
     val attachments: List<ChatAttachment>,
+    val selectedSkill: String? = null,
 )
 
 private data class TranscriptWrite(
@@ -323,11 +328,11 @@ data class AppUiState(
     val projectChats: List<ProjectChat> = emptyList(),
     val activeChatId: String? = null,
     val workspaceFiles: List<WorkspaceEntry> = emptyList(),
+    val workspaceGitStatus: Map<String, WorkspaceGitStatus> = emptyMap(),
+    val workspaceGitDiff: WorkspaceGitDiff? = null,
     val androidProjectDetected: Boolean = false,
     /** The open project's workspace is a Git repository (has a .git folder). */
     val activeProjectIsGitRepo: Boolean = false,
-    /** Custom MCP servers for Claude Code, as the user typed them. */
-    val mcpServersJson: String = "",
     val filesLoading: Boolean = false,
     val diagnostics: DeveloperDiagnostics = DeveloperDiagnostics(),
     val openedFile: OpenedFileState? = null,
@@ -428,12 +433,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val vault = ApiKeyVault(application)
     private val preferences = AppPreferences(application)
-    private val claudeRuntime = ClaudeRuntimeBridge(
-        application,
-        mcpConfig = { preferences.mcpServersJson },
-    ) { profile -> vault.get(profile.kind.name) }
+    private val claudeRuntime = ClaudeRuntimeBridge(application) { profile -> vault.get(profile.kind.name) }
     private val dshRuntime = DshRuntimeBridge(application) { profile -> vault.get(profile.kind.name) }
     private val installer = RuntimeInstaller(application)
+    private val workspaceGit = WorkspaceGit(installer, application.cacheDir)
+    private var workspaceGitRefresh = 0L
     private val antigravityRuntime = AntigravityRuntimeBridge(
         application,
         model = { _state.value.antigravityModel },
@@ -517,7 +521,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ),
             antigravityModel = preferences.antigravityModel,
             antigravityModels = preferences.antigravityModels,
-            mcpServersJson = preferences.mcpServersJson,
             antigravityEffort = preferences.antigravityEffort,
             themeMode = runCatching { com.jarves.mh.ui.theme.AppThemeMode.valueOf(preferences.themeMode.uppercase()) }
                 .getOrDefault(com.jarves.mh.ui.theme.AppThemeMode.DARK),
@@ -889,7 +892,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _state.update { it.copy(projectTerminalCwd = projectGuestRoot(project), toastMessage = str(R.string.git_push_started)) }
-        runProjectTerminalCommand("bash $scriptPath") { exitCode ->
+        // Git moves received objects out of quarantine, so they must be real hard links.
+        runProjectTerminalCommand("bash $scriptPath", emulateHardLinks = false) { exitCode ->
             _state.update {
                 it.copy(toastMessage = if (exitCode == 0) str(R.string.git_push_done) else str(R.string.git_push_failed))
             }
@@ -906,7 +910,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(pendingTerminalCommand = null) }
     }
 
-    private fun runProjectTerminalCommand(command: String, onFinished: ((Int) -> Unit)? = null) {
+    private fun runProjectTerminalCommand(
+        command: String,
+        emulateHardLinks: Boolean = true,
+        onFinished: ((Int) -> Unit)? = null,
+    ) {
         val project = _state.value.activeProject ?: return
         if (_state.value.projectTerminalRunning || _state.value.androidBuildRunning) return
         val startingCwd = _state.value.projectTerminalCwd
@@ -925,7 +933,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { runProjectTerminalProcess(project.id, command, startingCwd) }
+                runCatching { runProjectTerminalProcess(project.id, command, startingCwd, emulateHardLinks) }
                     .getOrElse { error ->
                         ProjectTerminalResult(
                             output = str(R.string.vm_terminal_error, error.message ?: error::class.java.simpleName),
@@ -1123,7 +1131,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .also { cachedRecentExitSummary = it }
     }
 
-    private fun runProjectTerminalProcess(projectId: String, command: String, cwd: String): ProjectTerminalResult {
+    private fun runProjectTerminalProcess(
+        projectId: String,
+        command: String,
+        cwd: String,
+        emulateHardLinks: Boolean,
+    ): ProjectTerminalResult {
         if (!installer.isInstalled()) return ProjectTerminalResult(str(R.string.vm_linux_not_ready), 1, cwd)
         val installed = installer.installedRuntime()
         val project = _state.value.projects.firstOrNull { it.id == projectId }
@@ -1147,6 +1160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             environment = emptyMap(),
             guestCommand = listOf("/usr/bin/bash", "-lc", script),
             guestWorkspacePath = guestWorkspacePath,
+            emulateHardLinks = emulateHardLinks,
         )
         projectTerminalProcess = process
         projectTerminalProjectId = projectId
@@ -2852,15 +2866,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Saves custom MCP servers for Claude Code. Returns an error message, or null when saved. */
-    fun saveMcpServersJson(text: String): String? {
-        val trimmed = text.trim()
-        val normalized = if (trimmed.isEmpty()) "" else normalizeMcpConfig(trimmed)
-            ?: return str(R.string.mcp_invalid_json)
-        preferences.mcpServersJson = normalized
-        _state.update { it.copy(mcpServersJson = normalized, toastMessage = str(R.string.mcp_saved)) }
-        return null
-    }
+
 
     /** Refreshes the account's Antigravity models at most once a day in the background. */
     private fun refreshAntigravityModelsIfStale() {
@@ -3147,6 +3153,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openProject(project: Project) {
+        workspaceGitRefresh++
+        _state.update { it.copy(workspaceGitStatus = emptyMap(), workspaceGitDiff = null) }
         val current = _state.value
         if (current.activeProject?.id == project.id) {
             _state.update {
@@ -3237,6 +3245,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeProject() {
+        workspaceGitRefresh++
+        _state.update { it.copy(workspaceGitStatus = emptyMap(), workspaceGitDiff = null) }
         val active = _state.value.activeProject
         persistMessages()
         if (_state.value.isRunning || _state.value.projectTerminalRunning || _state.value.androidBuildRunning) {
@@ -4181,7 +4191,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshProjectFiles() {
         val project = _state.value.activeProject ?: return
-        _state.update { it.copy(filesLoading = true) }
+        val request = ++workspaceGitRefresh
+        _state.update { it.copy(filesLoading = true, workspaceGitStatus = emptyMap()) }
         viewModelScope.launch {
             val (entries, suggestedRoot, androidProjectDetected) = withContext(Dispatchers.IO) {
                 Triple(
@@ -4205,7 +4216,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 loadMissingFolderCounts(project, entries)
             }
+            if (isGitRepo && request == workspaceGitRefresh) {
+                val status = withContext(Dispatchers.IO) {
+                    runCatching { workspaceGit.status(projectWorkspaceRoot(project), projectGuestRoot(project)) }
+                        .getOrDefault(emptyMap())
+                }
+                if (request == workspaceGitRefresh && _state.value.activeProject?.id == project.id &&
+                    _state.value.activeProject?.rootPath == project.rootPath
+                ) {
+                    _state.update { it.copy(workspaceGitStatus = status) }
+                }
+            }
         }
+    }
+
+    fun reviewWorkspaceGitDiff(path: String) {
+        val project = _state.value.activeProject ?: return
+        val pending = WorkspaceGitDiff(path)
+        _state.update { it.copy(workspaceGitDiff = pending) }
+        viewModelScope.launch {
+            val diff = withContext(Dispatchers.IO) {
+                runCatching {
+                    checkNotNull(safeWorkspaceFile(project, path))
+                    val folder = projectWorkspaceRoot(project)
+                    val guest = projectGuestRoot(project)
+                    val status = workspaceGit.status(folder, guest)[path]
+                    if (status == null) pending.copy(loading = false)
+                    else workspaceGit.diff(folder, guest, path, status)
+                }.getOrElse { pending.copy(loading = false, failed = true) }
+            }
+            if (_state.value.activeProject?.id == project.id && _state.value.workspaceGitDiff === pending) {
+                _state.update { it.copy(workspaceGitDiff = diff) }
+            }
+        }
+    }
+
+    fun closeWorkspaceGitDiff() {
+        _state.update { it.copy(workspaceGitDiff = null) }
     }
 
     fun loadProjectDirectory(relativePath: String) {
@@ -4884,7 +4931,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return clean.ifBlank { "attachment-${UUID.randomUUID().toString().take(8)}" }
     }
 
-    fun sendPrompt(prompt: String) {
+    fun sendPrompt(prompt: String, selectedSkill: String?) {
         val project = state.value.activeProject ?: return
         if (_state.value.agentKind == AgentKind.ANTIGRAVITY && _state.value.agentUpdating == AgentKind.ANTIGRAVITY) {
             _state.update { it.copy(toastMessage = it.agentUpdateMessage) }
@@ -4902,19 +4949,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val attachments = state.value.pendingAttachments
         if (prompt.isBlank() && attachments.isEmpty()) return
         if (state.value.isRunning || state.value.androidBuildRunning) {
-            queueFollowUp(project, prompt, attachments)
+            queueFollowUp(project, prompt, attachments, selectedSkill)
             return
         }
         if (state.value.projectTerminalRunning) {
             _state.update { it.copy(toastMessage = str(R.string.an_wait_terminal_then_send)) }
             return
         }
-        startPrompt(project, prompt, attachments)
+        startPrompt(project, prompt, attachments, selectedSkill)
     }
 
-    private fun queueFollowUp(project: Project, prompt: String, attachments: List<ChatAttachment>) {
+    private fun queueFollowUp(project: Project, prompt: String, attachments: List<ChatAttachment>, selectedSkill: String?) {
         val requestText = prompt.trim().ifBlank { "Please review the attached files." }
-        pendingFollowUps.addLast(QueuedFollowUp(projectId = project.id, prompt = requestText, attachments = attachments))
+        pendingFollowUps.addLast(QueuedFollowUp(projectId = project.id, prompt = requestText, attachments = attachments, selectedSkill = selectedSkill))
         _state.update {
             it.copy(
                 pendingAttachments = emptyList(),
@@ -4954,7 +5001,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(queuedFollowUps = pendingFollowUps.toList()) }
     }
 
-    private fun startPrompt(project: Project, prompt: String, attachments: List<ChatAttachment>) {
+    private fun startPrompt(project: Project, prompt: String, attachments: List<ChatAttachment>, selectedSkill: String?) {
         // requestText is sent to the agent, so it stays English; the chat title is user-facing.
         val requestText = prompt.trim().ifBlank { "Please review the attached files." }
         updateActiveChatTitle(prompt.trim().ifBlank { str(R.string.md_chat_title_attachments) })
@@ -4995,6 +5042,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prompt = runtimePrompt,
             history = history,
             provider = state.value.provider,
+            selectedSkill = selectedSkill,
         )
         viewModelScope.launch {
             activeRuntimeRequest?.let { request ->
@@ -5005,6 +5053,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     request.prompt,
                     request.history,
                     request.provider,
+                    request.selectedSkill,
                 )
             }
         }
@@ -5036,7 +5085,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _state.update { it.copy(queuedFollowUps = pendingFollowUps.toList()) }
-        startPrompt(project, next.prompt, next.attachments)
+        startPrompt(project, next.prompt, next.attachments, next.selectedSkill)
     }
 
     fun undoLastChanges() {
@@ -5475,6 +5524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 request.prompt,
                 request.history,
                 request.provider,
+                request.selectedSkill,
             )
         }
         return true
@@ -5689,22 +5739,4 @@ internal fun gitCommitAndPushScript(message: String, ghPath: String): String {
         GIT_TERMINAL_PROMPT=0 git push -u origin HEAD
     """.trimIndent() + "\n"
 }
-
-/**
- * Accepts either Claude Code's {"mcpServers": {...}} file or a bare {"name": {...}} map of
- * servers and returns the canonical, pretty-printed file, or null when it is not usable.
- */
-internal fun normalizeMcpConfig(text: String): String? = runCatching {
-    val root = JSONObject(text)
-    val servers = root.optJSONObject("mcpServers") ?: root
-    if (servers.length() == 0) return@runCatching null
-    val keys = servers.keys().asSequence().toList()
-    keys.forEach { name ->
-        val server = servers.optJSONObject(name) ?: return@runCatching null
-        val hasCommand = server.optString("command").isNotBlank()
-        val hasUrl = server.optString("url").isNotBlank()
-        if (!hasCommand && !hasUrl) return@runCatching null
-    }
-    JSONObject().put("mcpServers", servers).toString(2)
-}.getOrNull()
 

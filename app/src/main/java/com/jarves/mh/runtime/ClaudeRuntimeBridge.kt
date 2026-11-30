@@ -104,8 +104,6 @@ internal object ProviderRuntimeErrorDetector {
 
 class ClaudeRuntimeBridge(
     private val context: Context,
-    /** Custom MCP servers ({"mcpServers": {...}}) from Settings; blank for none (#78). */
-    private val mcpConfig: () -> String = { "" },
     private val secretFor: (ProviderProfile) -> String?,
 ) : RuntimeBridge {
     private val installer = RuntimeInstaller(context)
@@ -130,7 +128,7 @@ class ClaudeRuntimeBridge(
     private var lastThinkingUpdateAt = 0L
     private var currentThinkingBlockId = 0L
 
-    override suspend fun startSession(projectId: String, projectSlug: String, projectKind: ProjectKind, prompt: String, conversationHistory: List<ChatMessage>, provider: ProviderProfile): String = withContext(Dispatchers.IO + NonCancellable) {
+    override suspend fun startSession(projectId: String, projectSlug: String, projectKind: ProjectKind, prompt: String, conversationHistory: List<ChatMessage>, provider: ProviderProfile, selectedSkill: String?): String = withContext(Dispatchers.IO + NonCancellable) {
         val sessionId = UUID.randomUUID().toString()
         finishedSessions.remove(sessionId)
         activeSessionId = sessionId
@@ -159,6 +157,7 @@ class ClaudeRuntimeBridge(
             return@withContext sessionId
         }
 
+        var skillSession: AgentSkillSession? = null
         var formatGateway: LocalFormatGateway? = null
         var openRouterGateway: OpenRouterRoutingGateway? = null
         runCatching {
@@ -199,7 +198,10 @@ class ClaudeRuntimeBridge(
 
             // Build a context-aware prompt that includes conversation history
             val guestWorkspacePath = "/workspace/$projectSlug"
-            val contextPrompt = buildContextPrompt(prompt, conversationHistory, guestWorkspacePath, projectKind)
+            skillSession = AgentSkillSession.prepare(context, installed, com.jarves.mh.model.AgentKind.CLAUDE_CODE,
+                projectId, workspace, guestWorkspacePath, selectedSkill)
+            val request = skillSession?.prompt(prompt, selectedSkill) ?: prompt
+            val contextPrompt = buildContextPrompt(request, conversationHistory, guestWorkspacePath, projectKind)
 
             val command = buildList {
                 add(launch.executable)
@@ -215,10 +217,7 @@ class ClaudeRuntimeBridge(
                 add(launch.environment["ANTHROPIC_MODEL"] ?: provider.model)
                 add("--max-turns")
                 add("25")
-                writeMcpConfig(installed.rootfs)?.let { guestPath ->
-                    add("--mcp-config")
-                    add(guestPath)
-                }
+                addAll(skillSession?.arguments.orEmpty())
             }
             Log.d("ClaudeBridge", "Launching command: $command")
             val process = installer.process(
@@ -228,6 +227,7 @@ class ClaudeRuntimeBridge(
                 launch.environment,
                 command,
                 guestWorkspacePath = guestWorkspacePath,
+                extraBinds = skillSession?.binds.orEmpty(),
             )
             activeProcess = process
             if (userStopRequested) process.destroy()
@@ -319,6 +319,7 @@ class ClaudeRuntimeBridge(
                 )
             }
         }
+        skillSession?.close()
         formatGateway?.close()
         openRouterGateway?.close()
         activeProcess = null
@@ -623,21 +624,6 @@ class ClaudeRuntimeBridge(
                 terminateActiveProcessGracefully()
             }
         }
-    }
-
-    /** Writes the user's MCP servers into the guest and returns the guest path, or null. */
-    private fun writeMcpConfig(rootfs: java.io.File): String? {
-        val config = runCatching { mcpConfig() }.getOrDefault("").trim()
-        val file = java.io.File(rootfs, MCP_CONFIG_GUEST_PATH.removePrefix("/"))
-        if (config.isEmpty()) {
-            file.delete()
-            return null
-        }
-        return runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(config)
-            MCP_CONFIG_GUEST_PATH
-        }.getOrNull()
     }
 
     private suspend fun emitReasoningSummary(
@@ -1187,5 +1173,3 @@ class ClaudeRuntimeBridge(
         )
     }
 }
-
-internal const val MCP_CONFIG_GUEST_PATH = "/root/.mobile-harness/mcp.json"

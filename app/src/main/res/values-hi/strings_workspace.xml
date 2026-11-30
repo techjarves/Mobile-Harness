@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">यह प्रोजेक्ट हटाएं?</string>
     <string name="ws_delete_project_desc">इसकी चैट, फ़ाइलें, अटैचमेंट, बदलाव और टर्मिनल इतिहास स्थायी रूप से हटा दिए जाएंगे।</string>
     <string name="ws_history">इतिहास</string>
+    <string name="ws_chats">चैट</string>
     <string name="ws_project_chats">प्रोजेक्ट चैट</string>
     <string name="ws_allow_app_installs">Android प्रोजेक्ट चलाने के लिए ऐप इंस्टॉल की अनुमति दें</string>
     <string name="ws_destructive_title">संभावित रूप से विनाशकारी कमांड चलाएं?</string>

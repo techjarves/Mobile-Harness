@@ -1,5 +1,7 @@
 package com.jarves.mh.ui
 
+import com.jarves.mh.runtime.normalizeMcpConfig
+
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

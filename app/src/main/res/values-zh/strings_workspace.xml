@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">要删除此项目吗？</string>
     <string name="ws_delete_project_desc">其聊天、文件、附件、更改和终端历史记录将被永久删除。</string>
     <string name="ws_history">历史记录</string>
+    <string name="ws_chats">聊天</string>
     <string name="ws_project_chats">项目聊天</string>
     <string name="ws_allow_app_installs">请允许安装应用以运行 Android 项目</string>
     <string name="ws_destructive_title">要运行可能具有破坏性的命令吗？</string>

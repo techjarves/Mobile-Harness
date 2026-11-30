@@ -28,15 +28,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -148,6 +151,8 @@ fun SettingsScreen(
     onClearRuntimeCache: () -> Unit = {},
     showBackupDot: Boolean = false,
     onBackupOpened: () -> Unit = {},
+    onOpenSkills: () -> Unit,
+    onOpenMcpServers: () -> Unit,
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
@@ -221,7 +226,26 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-
+            item {
+                SettingsAccordion(
+                    title = stringResource(R.string.skills_title),
+                    subtitle = stringResource(R.string.skills_settings_summary),
+                    icon = Icons.Default.Extension,
+                    expanded = false,
+                    onClick = onOpenSkills,
+                    opensScreen = true,
+                ) {}
+            }
+            item {
+                SettingsAccordion(
+                    title = stringResource(R.string.mcp_title),
+                    subtitle = stringResource(R.string.mcp_settings_summary),
+                    icon = Icons.Default.Link,
+                    expanded = false,
+                    onClick = onOpenMcpServers,
+                    opensScreen = true,
+                ) {}
+            }
             item {
                 SettingsAccordion(
                     title = stringResource(R.string.settings_appearance),
@@ -668,6 +692,7 @@ private fun SettingsAccordion(
     expanded: Boolean,
     onClick: () -> Unit,
     showDot: Boolean = false,
+    opensScreen: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Surface(
@@ -696,8 +721,12 @@ private fun SettingsAccordion(
                     Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    if (expanded) stringResource(R.string.st_collapse) else stringResource(R.string.st_expand),
+                    when {
+                        opensScreen -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+                        expanded -> Icons.Default.KeyboardArrowUp
+                        else -> Icons.Default.KeyboardArrowDown
+                    },
+                    if (opensScreen) null else stringResource(if (expanded) R.string.st_collapse else R.string.st_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

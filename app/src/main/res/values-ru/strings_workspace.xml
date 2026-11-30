@@ -98,6 +98,7 @@
     <string name="ws_delete_project_title">Удалить этот проект?</string>
     <string name="ws_delete_project_desc">Его чаты, файлы, вложения, изменения и история терминала будут удалены безвозвратно.</string>
     <string name="ws_history">История</string>
+    <string name="ws_chats">Чаты</string>
     <string name="ws_project_chats">Чаты проекта</string>
     <string name="ws_allow_app_installs">Разрешите установку приложений, чтобы запускать Android-проекты</string>
     <string name="ws_destructive_title">Выполнить потенциально опасную команду?</string>

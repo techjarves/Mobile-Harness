@@ -26,7 +26,8 @@ class ProviderApiClientTest {
                             ?.substringAfter(':')?.trim()?.toInt() ?: 0
                         repeat(length) { input.read() }
                         val hasHeader = headers.any { it.equals("X-Tenant: qa-workspace", ignoreCase = true) }
-                        val status = if (hasHeader) "200 OK" else "401 Unauthorized"
+                        val hasVersion = headers.any { it.equals("anthropic-version: 2023-06-01", ignoreCase = true) }
+                        val status = if (hasHeader && hasVersion) "200 OK" else "401 Unauthorized"
                         val body = if (firstLine.startsWith("GET ")) {
                             """{"data":[{"id":"qa-model"}]}"""
                         } else {

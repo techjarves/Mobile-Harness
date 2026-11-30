@@ -225,7 +225,7 @@ fun AgentScreen(
     onRefreshAntigravityModels: () -> Unit = {},
     onSetAntigravityModel: (String) -> Unit = {},
     onSetAntigravityEffort: (String) -> Unit = {},
-    onSaveMcpServers: (String) -> String? = { null },
+    onOpenMcpServers: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -1201,9 +1201,11 @@ fun AgentScreen(
                 }
             }
 
-            if (state.agentKind == AgentKind.CLAUDE_CODE) {
-                item(key = "mcp-servers") {
-                    McpServersCard(saved = state.mcpServersJson, onSave = onSaveMcpServers)
+            item(key = "mcp-servers") {
+                OutlinedButton(onClick = onOpenMcpServers, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Link, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.mcp_title))
                 }
             }
 
@@ -2295,76 +2297,4 @@ private fun defaultModelsForProvider(kind: ProviderKind, context: android.conten
         DiscoveredModel(kind.defaultModel, context.getString(R.string.md_model_default, context.getString(kind.titleRes()), kind.defaultModel))
     ) else emptyList()
 }
-
-/** Custom MCP servers for Claude Code, entered as raw JSON (#78). */
-@Composable
-private fun McpServersCard(saved: String, onSave: (String) -> String?) {
-    var expanded by rememberSaveable { mutableStateOf(saved.isNotBlank()) }
-    var draft by rememberSaveable(saved) { mutableStateOf(saved) }
-    var error by remember { mutableStateOf<String?>(null) }
-    androidx.compose.material3.Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
-            androidx.compose.foundation.layout.Row(
-                Modifier.fillMaxWidth().clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.mcp_title), fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (saved.isBlank()) stringResource(R.string.mcp_none)
-                        else stringResource(R.string.mcp_count, mcpServerNames(saved).size, mcpServerNames(saved).joinToString(", ")),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                )
-            }
-            if (expanded) {
-                Text(stringResource(R.string.mcp_help), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it; error = null },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 6,
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontSize = 12.sp,
-                    ),
-                    placeholder = {
-                        Text(
-                            "{\n  \"mcpServers\": {\n    \"fetch\": {\n      \"command\": \"uvx\",\n      \"args\": [\"mcp-server-fetch\"]\n    }\n  }\n}",
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                            fontSize = 12.sp,
-                        )
-                    },
-                    isError = error != null,
-                    supportingText = error?.let { message -> { Text(message) } },
-                )
-                androidx.compose.foundation.layout.Row(
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                ) {
-                    androidx.compose.material3.Button(onClick = { error = onSave(draft) }) {
-                        Text(stringResource(R.string.save))
-                    }
-                    if (saved.isNotBlank()) {
-                        androidx.compose.material3.TextButton(onClick = { draft = ""; error = onSave("") }) {
-                            Text(stringResource(R.string.mcp_clear))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun mcpServerNames(config: String): List<String> = runCatching {
-    val servers = org.json.JSONObject(config).optJSONObject("mcpServers") ?: return@runCatching emptyList()
-    servers.keys().asSequence().toList()
-}.getOrDefault(emptyList())
 

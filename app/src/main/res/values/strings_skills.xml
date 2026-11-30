@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skills_title">Skills</string>
+    <string name="skills_settings_summary">Discover and manage skills for your coding agents</string>
+    <string name="skills_add">Add skill</string>
+    <string name="skills_search">Search skills</string>
+    <string name="skills_chat_tip">Type / in chat to choose an installed skill.</string>
+    <string name="skills_search_online">Search online on skills.sh</string>
+    <string name="skills_online_results">Online results</string>
+    <string name="skills_online_failed">Could not reach skills.sh. Try again.</string>
+    <string name="skills_clear_search">Clear search</string>
+    <string name="skills_no_matches">No matching skills.</string>
+    <string name="skills_discover">Discover</string>
+    <string name="skills_installed">Installed</string>
+    <string name="skills_github">Install from GitHub</string>
+    <string name="skills_import_zip">Import ZIP</string>
+    <string name="skills_github_address">GitHub repository or skill folder URL</string>
+    <string name="skills_find">Find skills</string>
+    <string name="skills_install">Install</string>
+    <string name="skills_choose">Choose a skill</string>
+    <string name="skills_empty">No skills installed yet.</string>
+    <string name="skills_all_projects">All projects</string>
+    <string name="skills_this_project">This project</string>
+    <string name="skills_other_project">Another project</string>
+    <string name="skills_enable">Enable</string>
+    <string name="skills_disable">Disable</string>
+    <string name="skills_actions">Options for %1$s</string>
+    <string name="skills_view_details">View details</string>
+    <string name="skills_hide_details">Hide details</string>
+    <string name="skills_uninstall">Uninstall</string>
+    <string name="skills_uninstall_confirm">Remove %1$s from your skill library?</string>
+    <string name="skills_remove_draft">Remove selected skill</string>
+    <string name="skills_publisher_requirement">%1$s · Requires %2$s</string>
+    <string name="skills_setup_required">Setup required</string>
+    <string name="skills_available">Available</string>
+    <string name="skills_agent_required">Agent installation required</string>
+    <string name="skills_source">Source: %1$s</string>
+    <string name="skills_failed">Could not complete the skill operation.</string>
+    <string name="skills_disabled">Disabled</string>
+    <string name="skills_agent_test_pending">Connection verified when the agent starts</string>
+    <string name="skills_catalog_link">Browse more on skills.sh</string>
+    <string name="skills_catalog_failed">Could not load more skills.</string>
+</resources>

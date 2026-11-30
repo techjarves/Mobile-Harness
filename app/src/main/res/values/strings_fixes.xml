@@ -18,4 +18,5 @@
     <string name="mcp_invalid_json">That isn\'t a valid MCP config. Each server needs a \"command\" or a \"url\".</string>
     <string name="mcp_saved">MCP servers saved</string>
     <string name="mcp_clear">Remove all</string>
+    <string name="rt_dsh_review_before_continue">This run started tools before stopping. Review the changes before sending another message to continue.</string>
 </resources>
