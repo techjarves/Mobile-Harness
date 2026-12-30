@@ -385,4 +385,7 @@
     <string name="diagnostics_inactive_stopped">Inactive processes stopped</string>
     <string name="diagnostics_cache_busy">Wait for active work to finish before clearing output</string>
     <string name="diagnostics_cache_cleared">Disposable runtime output cleared</string>
+    <string name="provider_title_xindu" translatable="false">Xindu</string>
+    <string name="provider_subtitle_xindu">Use your Xindu API key</string>
+    <string name="provider_get_xindu_key">Get a Xindu API key</string>
 </resources>

@@ -184,10 +184,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -268,12 +270,14 @@ import com.jarves.mh.ui.theme.PocketBlue
 import com.jarves.mh.ui.theme.PocketGreen
 import com.jarves.mh.ui.theme.PocketOrange
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.LocalContentColor
@@ -2768,7 +2772,7 @@ private fun ProviderSetupScreen(
     var model by rememberSaveable { mutableStateOf(initial.model.ifBlank { initial.kind.defaultModel }) }
     var dshApi by rememberSaveable { mutableStateOf(initial.dshApi.ifBlank { "anthropic-messages" }) }
     var customHeaders by remember(agentKind, initial.customHeaders) { mutableStateOf(initial.customHeaders) }
-    var apiKey by rememberSaveable { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
     var showAgentPicker by rememberSaveable { mutableStateOf(false) }
 
     if (showAgentPicker) {
@@ -3112,6 +3116,7 @@ private fun providerTitleResource(provider: ProviderKind): Int = when (provider)
     ProviderKind.OPENCODE_ZEN -> R.string.provider_title_opencode
     ProviderKind.OPENCODE_GO -> R.string.provider_title_opencode_go
     ProviderKind.NVIDIA_NIM -> R.string.provider_title_nvidia
+    ProviderKind.XINDU -> R.string.provider_title_xindu
     ProviderKind.CUSTOM -> R.string.provider_title_custom
 }
 
@@ -3125,6 +3130,7 @@ private fun providerSubtitleResource(provider: ProviderKind): Int = when (provid
     ProviderKind.OPENCODE_ZEN -> R.string.provider_subtitle_opencode
     ProviderKind.OPENCODE_GO -> R.string.provider_subtitle_opencode_go
     ProviderKind.NVIDIA_NIM -> R.string.provider_subtitle_nvidia
+    ProviderKind.XINDU -> R.string.provider_subtitle_xindu
 }
 
 @Composable
@@ -3142,6 +3148,7 @@ private fun ProviderChoiceRow(
         ProviderKind.OPENCODE_ZEN -> Color(0xFF22C55E)
         ProviderKind.OPENCODE_GO -> Color(0xFF0EA5E9)
         ProviderKind.NVIDIA_NIM -> Color(0xFF76B900)
+        ProviderKind.XINDU -> Color(0xFFF26322)
         ProviderKind.CUSTOM -> PocketOrange
     }
     val mark = when (provider) {
@@ -3153,6 +3160,7 @@ private fun ProviderChoiceRow(
         ProviderKind.OPENCODE_ZEN -> "Z"
         ProviderKind.OPENCODE_GO -> "GO"
         ProviderKind.NVIDIA_NIM -> "NV"
+        ProviderKind.XINDU -> null
         ProviderKind.CUSTOM -> "<>"
     }
 
@@ -3171,7 +3179,11 @@ private fun ProviderChoiceRow(
                 .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(mark, color = accent, fontSize = if (mark.length > 1) 9.sp else 13.sp, fontWeight = FontWeight.Bold)
+            if (mark == null) {
+                Icon(painterResource(R.drawable.ic_xindu), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+            } else {
+                Text(mark, color = accent, fontSize = if (mark.length > 1) 9.sp else 13.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -3246,10 +3258,16 @@ private fun ProviderCredentialsStep(
     onSkip: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope by rememberUpdatedState(key(agentKind, provider, baseUrl, dshApi, customHeaders, model) {
+        rememberCoroutineScope()
+    })
     var models by remember(baseUrl) { mutableStateOf(emptyList<DiscoveredModel>()) }
     var isDiscovering by remember { mutableStateOf(false) }
     var isValidating by remember { mutableStateOf(false) }
+    LaunchedEffect(scope) {
+        isDiscovering = false
+        isValidating = false
+    }
     var status by remember { mutableStateOf<String?>(null) }
     var statusDetails by remember { mutableStateOf<String?>(null) }
     var statusOk by remember { mutableStateOf(false) }
@@ -3445,9 +3463,19 @@ private fun ProviderCredentialsStep(
                     if (agentKind == AgentKind.DEEPSEEK_HARNESS && provider in DSH_PROTOCOL_PROVIDERS && !provider.fixedProtocol) {
                         DshApiProtocolPicker(selected = dshApi, onSelected = { onDshApi(it); status = null })
                     }
+                    if (provider == ProviderKind.XINDU) XinduKeyLink()
                     OutlinedTextField(
                         apiKey,
-                        { onApiKey(it); status = null; statusDetails = null },
+                        {
+                            // Invalidate before an old reply can save or populate the edited form.
+                            scope.coroutineContext.cancelChildren()
+                            isDiscovering = false
+                            isValidating = false
+                            onApiKey(it)
+                            models = emptyList()
+                            status = null
+                            statusDetails = null
+                        },
                         label = { Text(stringResource(R.string.provider_api_key)) },
                         placeholder = { Text(stringResource(if (hasStoredSecret) R.string.provider_saved_key_placeholder else R.string.provider_enter_key)) },
                         supportingText = {

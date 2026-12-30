@@ -50,6 +50,15 @@ enum class ProviderKind(
         fixedBaseUrl = true,
         fixedProtocol = true,
     ),
+    XINDU(
+        "Xindu",
+        "Use your Xindu API key",
+        ProviderProtocol.OPENAI_CHAT,
+        "https://xindu.xyz/v1",
+        "gpt-6.3-astra",
+        fixedBaseUrl = true,
+        fixedProtocol = true,
+    ),
     CUSTOM("Custom API", "Anthropic-compatible endpoint", ProviderProtocol.ANTHROPIC_GATEWAY, "", "", true),
 }
 
@@ -98,6 +107,7 @@ val DEEPSEEK_HARNESS_PROVIDERS: Set<ProviderKind> = setOf(
     ProviderKind.KIMI,
     ProviderKind.NVIDIA_NIM,
     ProviderKind.OPENCODE_GO,
+    ProviderKind.XINDU,
     ProviderKind.CUSTOM,
 )
 
@@ -105,10 +115,12 @@ val DSH_PROTOCOL_PROVIDERS: Set<ProviderKind> = setOf(
     ProviderKind.KIMI,
     ProviderKind.OPENCODE_ZEN,
     ProviderKind.NVIDIA_NIM,
+    ProviderKind.XINDU,
     ProviderKind.CUSTOM,
 )
 
-fun defaultDshApiForProvider(kind: ProviderKind): String = when (kind) {
+fun defaultDshApiForProvider(kind: ProviderKind, model: String = kind.defaultModel): String = when (kind) {
+    ProviderKind.XINDU -> if (model.trim().ifBlank { kind.defaultModel } == kind.defaultModel) "openai-responses" else "openai-completions"
     ProviderKind.OPENCODE_ZEN -> "openai-responses"
     ProviderKind.OPENCODE_GO -> "anthropic-messages"
     ProviderKind.NVIDIA_NIM -> "openai-completions"
@@ -124,9 +136,23 @@ fun inferredDshApiForUrl(baseUrl: String): String {
     return when {
         normalized.endsWith("/responses") -> "openai-responses"
         "/anthropic" in normalized || "api.anthropic.com" in normalized -> "anthropic-messages"
-        normalized.endsWith("/v1") -> "openai-completions"
+        normalized.endsWith("/v1") || normalized.endsWith("/v1/models") ||
+            normalized.endsWith("/chat/completions") -> "openai-completions"
         else -> "anthropic-messages"
     }
+}
+
+/** The client or runtime appends the operation to this OpenAI-compatible root. */
+fun openAiApiRoot(baseUrl: String): String {
+    val base = baseUrl.trim().trimEnd('/')
+    // A tenant may itself be named "models". Only a versioned catalog URL
+    // is unambiguous enough to strip that final segment.
+    return when {
+        base.endsWith("/v1/models") -> base.removeSuffix("/models")
+        base.endsWith("/chat/completions") -> base.removeSuffix("/chat/completions")
+        base.endsWith("/responses") && base.removeSuffix("/responses").contains("://") -> base.removeSuffix("/responses")
+        else -> base
+    }.trimEnd('/')
 }
 
 /** Resolves the protocol DeepSeek Harness will actually use for this saved profile. */
@@ -134,7 +160,7 @@ fun providerProtocolForAgent(profile: ProviderProfile, agent: AgentKind): Provid
     if (agent != AgentKind.DEEPSEEK_HARNESS || profile.kind !in DSH_PROTOCOL_PROVIDERS) {
         return profile.kind.protocol
     }
-    val api = if (profile.kind.fixedProtocol) defaultDshApiForProvider(profile.kind) else profile.dshApi
+    val api = if (profile.kind.fixedProtocol) defaultDshApiForProvider(profile.kind, profile.model) else profile.dshApi
     return when (api) {
         "openai-completions" -> ProviderProtocol.OPENAI_CHAT
         "openai-responses" -> ProviderProtocol.OPENAI_RESPONSES
@@ -159,7 +185,7 @@ data class ProviderProfile(
     val model: String = kind.defaultModel,
     val hasSecret: Boolean = false,
     /** dsh custom-route wire protocol for CUSTOM: anthropic-messages | openai-completions | openai-responses. */
-    val dshApi: String = defaultDshApiForProvider(kind),
+    val dshApi: String = defaultDshApiForProvider(kind, model),
     /** Comma-separated OpenRouter provider slugs, tried in order. Blank keeps automatic routing. */
     val openRouterProviderOrder: String = "",
     /** Whether OpenRouter may use providers outside [openRouterProviderOrder]. */

@@ -13,6 +13,8 @@ import com.jarves.mh.model.ProviderKind
 import com.jarves.mh.model.ProviderProfile
 import com.jarves.mh.model.RuntimeEvent
 import com.jarves.mh.model.ToolRequest
+import com.jarves.mh.model.defaultDshApiForProvider
+import com.jarves.mh.model.openAiApiRoot
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -862,6 +864,11 @@ private fun dshYamlQuote(value: String): String = "'${value.replace("'", "''")}'
 internal object DshRouteMapper {
     fun forProfile(profile: ProviderProfile): DshRoute {
         val model = profile.model.ifBlank { profile.kind.defaultModel }
+        fun configurableRoute(): DshCustomRoute {
+            val api = profile.dshApi.ifBlank { "anthropic-messages" }
+            val base = if (api.startsWith("openai-")) openAiApiRoot(profile.resolvedBaseUrl) else profile.resolvedBaseUrl
+            return DshCustomRoute(api, base)
+        }
         return when (profile.kind) {
             ProviderKind.DEEPSEEK -> DshRoute(
                 name = "deepseek-official",
@@ -884,7 +891,7 @@ internal object DshRouteMapper {
                 name = "mh-kimi",
                 keyEnv = DshRuntimeBridge.FALLBACK_KEY_ENV,
                 defaultModel = model,
-                custom = DshCustomRoute(profile.dshApi.ifBlank { "anthropic-messages" }, profile.resolvedBaseUrl),
+                custom = configurableRoute(),
             )
             ProviderKind.OPENCODE_ZEN -> DshRoute(
                 name = "opencode-zen",
@@ -904,11 +911,17 @@ internal object DshRouteMapper {
                 defaultModel = model,
                 custom = DshCustomRoute("openai-completions", profile.resolvedBaseUrl),
             )
+            ProviderKind.XINDU -> DshRoute(
+                name = "xindu",
+                keyEnv = DshRuntimeBridge.FALLBACK_KEY_ENV,
+                defaultModel = model,
+                custom = DshCustomRoute(defaultDshApiForProvider(profile.kind, model), profile.resolvedBaseUrl),
+            )
             ProviderKind.CUSTOM -> DshRoute(
                 name = "mh-custom",
                 keyEnv = DshRuntimeBridge.FALLBACK_KEY_ENV,
                 defaultModel = model,
-                custom = DshCustomRoute(profile.dshApi.ifBlank { "anthropic-messages" }, profile.resolvedBaseUrl),
+                custom = configurableRoute(),
             )
             ProviderKind.CLAUDE -> throw IllegalArgumentException("Claude subscription login is not supported by DeepSeek Harness")
         }

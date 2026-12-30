@@ -236,6 +236,7 @@ Mobile Harness uses Claude Code's Anthropic-compatible API protocol. You can con
 | **DeepSeek** | Direct Key | Supported | Supported | `Supported` | Anthropic-compatible endpoint |
 | **Kimi** | Direct Key | Supported | Supported | `Supported` | Anthropic-compatible Moonshot endpoint |
 | **OpenCode Go** | Subscription | Supported | Supported | `Supported` | Separate from OpenCode Zen; DeepSeek Harness and Claude Code |
+| **[Xindu](docs/providers/xindu.md)** | API key | Model-dependent | Model-dependent | Optional | Authenticated model discovery for DeepSeek Harness and Claude Code |
 | **Custom API** | Endpoint Override | Compatible | Compatible | `Experimental` | User-configured gateway |
 
 > [!NOTE]
