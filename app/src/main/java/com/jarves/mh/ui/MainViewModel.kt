@@ -303,6 +303,7 @@ data class AppUiState(
     val initialLanguageSelected: Boolean = false,
     val provider: ProviderProfile = ProviderProfile(ProviderKind.ANTHROPIC),
     val activeApiKeyName: String? = null,
+    val activeApiKeyId: String? = null,
     val themeMode: com.jarves.mh.ui.theme.AppThemeMode = com.jarves.mh.ui.theme.AppThemeMode.DARK,
     val languageCode: String = "system",
     val apiPingStatus: ApiPingStatus = ApiPingStatus.IDLE,
@@ -503,6 +504,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         preferences.antigravityAccountEmail = email.orEmpty()
         if (!signedIn) preferences.clearAgentConversations(AgentKind.ANTIGRAVITY)
     }
+    private var providerPing: kotlinx.coroutines.Job? = null
+    private val initialProvider = preferences.loadProvider(vault, initialAgentKind)
+    private val initialKey = vault.list(initialProvider.kind.name).firstOrNull(ApiKeyInfo::isActive)
     private val _state = MutableStateFlow(
         AppUiState(
             startupMessage = str(R.string.vm_checking_device),
@@ -511,9 +515,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initialLanguageSelected = preferences.initialLanguageSelected,
             agentKind = initialAgentKind,
             primaryAgentKind = initialPrimaryAgentKind,
-            provider = preferences.loadProvider(vault, initialAgentKind),
-            activeApiKeyName = vault.list(preferences.loadProvider(vault, initialAgentKind).kind.name)
-                .firstOrNull(ApiKeyInfo::isActive)?.name,
+            provider = initialProvider,
+            activeApiKeyName = initialKey?.name,
+            activeApiKeyId = initialKey?.id,
             antigravityAuth = AntigravityAuthState(
                 status = if (preferences.antigravitySignedIn) AntigravityAuthStatus.SIGNED_IN else AntigravityAuthStatus.SIGNED_OUT,
                 message = preferences.antigravityAccountEmail.takeIf(String::isNotBlank)?.let { str(R.string.vm_connected_as, it) },
@@ -2167,11 +2171,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshActiveApiKey(kind: ProviderKind) {
         if (_state.value.provider.kind != kind) return
-        val keys = vault.list(kind.name)
+        val active = vault.list(kind.name).firstOrNull(ApiKeyInfo::isActive)
+        if (active?.id == _state.value.activeApiKeyId) return
+        providerPing?.cancel()
         _state.update { current ->
             current.copy(
-                activeApiKeyName = keys.firstOrNull(ApiKeyInfo::isActive)?.name,
-                provider = current.provider.copy(hasSecret = keys.isNotEmpty()),
+                activeApiKeyId = active?.id,
+                activeApiKeyName = active?.name,
+                provider = current.provider.copy(hasSecret = active != null),
+                apiPingStatus = ApiPingStatus.IDLE,
+                apiPingMessage = null,
             )
         }
     }
@@ -2496,9 +2505,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         preferences.saveProvider(saved, _state.value.agentKind)
         preferences.onboardingComplete = true
-        _state.update { it.copy(onboardingComplete = true, provider = saved, startupStage = StartupStage.READY) }
-        refreshActiveApiKey(profile.kind)
-        autoPingApi()
+        providerPing?.cancel()
+        val active = vault.list(saved.kind.name).firstOrNull(ApiKeyInfo::isActive)
+        // Both API-key screens save only after a successful manual validation.
+        // Reuse it instead of sending a second inference request.
+        val verified = saved.kind != ProviderKind.CLAUDE
+        _state.update {
+            it.copy(
+                onboardingComplete = true, provider = saved, startupStage = StartupStage.READY,
+                activeApiKeyId = active?.id, activeApiKeyName = active?.name,
+                apiPingStatus = if (verified) ApiPingStatus.OK else ApiPingStatus.IDLE,
+                apiPingMessage = if (verified) str(R.string.vm_ping_success) else null,
+            )
+        }
     }
 
     fun finishAntigravityOnboarding() {
@@ -2546,17 +2565,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (kind == AgentKind.ANTIGRAVITY) attemptedAntigravityUpgrade = false
+        providerPing?.cancel()
         val selectingInitialAgent = !preferences.runtimeSetupComplete
         preferences.agentKind = kind.stableId
         if (selectingInitialAgent) preferences.primaryAgentKind = kind.stableId
         _state.update { current ->
             preferences.saveProvider(current.provider, current.agentKind)
             val provider = preferences.loadProvider(vault, kind)
+            val active = vault.list(provider.kind.name).firstOrNull(ApiKeyInfo::isActive)
             current.copy(
                 agentKind = kind,
                 primaryAgentKind = if (selectingInitialAgent) kind else current.primaryAgentKind,
                 provider = provider,
-                activeApiKeyName = vault.list(provider.kind.name).firstOrNull(ApiKeyInfo::isActive)?.name,
+                activeApiKeyName = active?.name,
+                activeApiKeyId = active?.id,
                 // Ping results belong to the previous agent; never leak them across.
                 apiPingStatus = ApiPingStatus.IDLE,
                 apiPingMessage = null,
@@ -3029,16 +3051,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val key = secret.ifBlank { vault.get(profile.kind.name).orEmpty() }
         val headers = com.jarves.mh.model.parseCustomProviderHeaders(profile.customHeaders)
             ?: return ConnectionValidation.Failure(str(R.string.provider_custom_headers_invalid))
-        return providerApi.validate(
+        val current = _state.value
+        val result = providerApi.validate(
             profile.resolvedBaseUrl,
             profile.model,
             key,
-            providerProtocolForAgent(profile, _state.value.agentKind),
+            providerProtocolForAgent(profile, current.agentKind),
             models,
             profile.openRouterProviderOrder,
             profile.openRouterAllowFallbacks,
             headers,
         )
+        if (result is ConnectionValidation.Failure &&
+            profile.sameConnection(current.provider, current.agentKind) &&
+            current.agentKind == _state.value.agentKind && current.activeApiKeyId == _state.value.activeApiKeyId &&
+            current.provider == _state.value.provider && key == vault.get(profile.kind.name).orEmpty()
+        ) {
+            providerPing?.cancel()
+            _state.update { it.copy(apiPingStatus = ApiPingStatus.FAILED, apiPingMessage = result.message) }
+        }
+        return result
     }
 
     /**
@@ -3047,6 +3079,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun autoPingApi() {
         val profile = _state.value.provider
+        // A Xindu test is a billable inference. Only run it on an explicit tap.
+        if (profile.kind == ProviderKind.XINDU) return
         if (_state.value.agentKind == AgentKind.CLAUDE_CODE && profile.kind == ProviderKind.CLAUDE) return
         if (_state.value.agentKind == AgentKind.ANTIGRAVITY && installer.requiredAntigravityUpdate() != null) return
         pingApi()
@@ -3065,7 +3099,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (profile.resolvedBaseUrl.isBlank() || profile.model.isBlank()) return
         if (_state.value.apiPingStatus == ApiPingStatus.PINGING) return
         _state.update { it.copy(apiPingStatus = ApiPingStatus.PINGING, apiPingMessage = str(R.string.vm_ping_sending)) }
-        viewModelScope.launch {
+        providerPing = viewModelScope.launch {
             val key = vault.get(profile.kind.name).orEmpty()
             val result = providerApi.validate(
                 profile.resolvedBaseUrl,
@@ -5507,10 +5541,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         failedApiKeyIds += active.id
         val next = credentials.firstOrNull { it.id !in failedApiKeyIds } ?: return false
         if (!vault.activate(request.provider.kind.name, next.id)) return false
+        providerPing?.cancel()
         _state.update {
             it.copy(
                 activeSessionId = null,
                 activeApiKeyName = next.name,
+                activeApiKeyId = next.id,
+                apiPingStatus = ApiPingStatus.IDLE,
+                apiPingMessage = null,
                 toastMessage = str(R.string.vm_key_switched_toast, active.name, next.name),
                 liveProcess = it.liveProcess + ActivityItem(str(R.string.vm_api_key_switched), str(R.string.vm_using_key, next.name), true),
             )

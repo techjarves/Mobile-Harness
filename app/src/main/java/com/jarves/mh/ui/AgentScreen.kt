@@ -70,10 +70,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,6 +114,7 @@ import com.jarves.mh.network.ModelDiscoveryResult
 import com.jarves.mh.runtime.AntigravityAuthStatus
 import com.jarves.mh.ui.theme.PocketBlue
 import com.jarves.mh.ui.theme.PocketOrange
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
 private data class KeyConnectionStatus(
@@ -227,7 +231,6 @@ fun AgentScreen(
     onSetAntigravityEffort: (String) -> Unit = {},
     onOpenMcpServers: () -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var selectedKind by rememberSaveable(state.provider.kind) { mutableStateOf(state.provider.kind) }
     val selectedProviderTitle = stringResource(selectedKind.titleRes())
@@ -246,14 +249,26 @@ fun AgentScreen(
         mutableStateOf(state.provider.openRouterAllowFallbacks)
     }
     var customHeaders by remember(state.provider.customHeaders) { mutableStateOf(state.provider.customHeaders) }
-    var apiKey by rememberSaveable(selectedKind) { mutableStateOf(getSavedApiKey(selectedKind)) }
-    var savedKeys by remember(selectedKind, state.activeApiKeyName) {
+    var savedKeys by remember(selectedKind, state.activeApiKeyId) {
         mutableStateOf(getSavedApiKeys(selectedKind))
     }
+    val activeKeyId by rememberUpdatedState(savedKeys.firstOrNull { it.isActive }?.id)
+    var apiKey by remember(selectedKind, activeKeyId) { mutableStateOf(getSavedApiKey(selectedKind)) }
     var newKeyName by rememberSaveable(selectedKind) { mutableStateOf("") }
-    var newApiKey by rememberSaveable(selectedKind) { mutableStateOf("") }
-    var newKeyVisible by rememberSaveable(selectedKind, savedKeys.isEmpty()) { mutableStateOf(savedKeys.isEmpty()) }
-    var models by remember(selectedKind, baseUrl) { mutableStateOf(emptyList<DiscoveredModel>()) }
+    var newApiKey by remember(selectedKind) { mutableStateOf("") }
+    var newKeyVisible by rememberSaveable(selectedKind, savedKeys.isEmpty()) {
+        mutableStateOf(savedKeys.isEmpty() && selectedKind != ProviderKind.XINDU)
+    }
+    val profile by rememberUpdatedState(ProviderProfile(
+        selectedKind, if (selectedKind.fixedBaseUrl) selectedKind.defaultBaseUrl else baseUrl.trim(), model.trim(),
+        dshApi = dshApi, openRouterProviderOrder = openRouterProviderOrder,
+        openRouterAllowFallbacks = openRouterAllowFallbacks, customHeaders = customHeaders,
+    ))
+    // Cancel pending work when its inputs change. The lazy card must also read the
+    // latest scope and list, even if its item content was composed for another key.
+    val scope by rememberUpdatedState(key(state.agentKind, profile, activeKeyId) { rememberCoroutineScope() })
+    var catalog by remember { mutableStateOf<ProviderCatalog?>(null) }
+    val models by rememberUpdatedState(catalog?.modelsFor(activeKeyId).orEmpty())
     var modelSearch by rememberSaveable(selectedKind) { mutableStateOf("") }
     var showModels by rememberSaveable { mutableStateOf(false) }
     var isDiscovering by remember { mutableStateOf(false) }
@@ -261,8 +276,23 @@ fun AgentScreen(
     var status by remember { mutableStateOf<String?>(null) }
     var statusOk by remember { mutableStateOf(false) }
     var statusProviderMessage by remember { mutableStateOf<String?>(null) }
-    var keyConnectionStatuses by remember(selectedKind) {
+    var keyConnectionStatuses by remember {
         mutableStateOf<Map<String, KeyConnectionStatus>>(emptyMap())
+    }
+    fun resetChecks() {
+        isDiscovering = false
+        isValidating = false
+        keyConnectionStatuses = emptyMap()
+    }
+    LaunchedEffect(scope) { resetChecks() }
+
+    fun invalidateCredentials() {
+        // A response can arrive before the next composition disposes the old scope.
+        scope.coroutineContext.cancelChildren()
+        resetChecks()
+        catalog = null
+        status = null
+        statusProviderMessage = null
     }
     // Antigravity model sheet state
     var showAntigravityModelSheet by rememberSaveable { mutableStateOf(false) }
@@ -319,7 +349,7 @@ fun AgentScreen(
             status = context.getString(R.string.st_discover_need_key)
             statusOk = false
             statusProviderMessage = null
-            newKeyVisible = true
+            newKeyVisible = selectedKind != ProviderKind.XINDU
             showModels = true
             return
         }
@@ -328,20 +358,9 @@ fun AgentScreen(
             status = context.getString(R.string.st_discovering_models_from, context.getString(selectedKind.titleRes()))
             statusOk = true
             statusProviderMessage = null
-            val kind = selectedKind
-            val url = if (kind.fixedBaseUrl) kind.defaultBaseUrl else baseUrl.trim()
-            val profile = ProviderProfile(
-                kind,
-                url,
-                model.trim(),
-                dshApi = dshApi,
-                openRouterProviderOrder = openRouterProviderOrder,
-                openRouterAllowFallbacks = openRouterAllowFallbacks,
-                customHeaders = customHeaders,
-            )
+            val kind = profile.kind
             when (val result = onDiscoverModels(profile, effectiveKey)) {
                 is ModelDiscoveryResult.Success -> {
-                    models = result.models
                     if (apiKey.isBlank() && newApiKey.isNotBlank()) {
                         val keyName = newKeyName.trim().ifBlank { context.getString(R.string.st_key_default_name, context.getString(kind.titleRes())) }
                         savedKeys = onAddApiKey(kind, keyName, newApiKey.trim())
@@ -350,6 +369,7 @@ fun AgentScreen(
                         newApiKey = ""
                         newKeyVisible = false
                     }
+                    catalog = ProviderCatalog(savedKeys.firstOrNull { it.isActive }?.id, result.models)
                     status = context.getString(R.string.st_discovered_models_from, result.models.size, context.getString(selectedKind.titleRes()))
                     statusOk = true
                     statusProviderMessage = null
@@ -369,7 +389,10 @@ fun AgentScreen(
     val isAntigravity = state.agentKind == AgentKind.ANTIGRAVITY
     val antigravityTesting = isAntigravity && state.apiPingStatus == ApiPingStatus.PINGING
     val antigravityHelloFailed = isAntigravity && state.apiPingStatus == ApiPingStatus.FAILED
-    val pillLoading = antigravityTesting || (!isAntigravity && state.apiPingStatus == ApiPingStatus.PINGING)
+    val providerStatus = providerStatusForSelection(
+        state, profile, isValidating, activeKeyId?.let { keyConnectionStatuses[it]?.successful },
+    )
+    val pillLoading = antigravityTesting || (!isAntigravity && providerStatus == ApiPingStatus.PINGING)
 
     val (dot, label, pillBg) = if (isAntigravity) {
         when {
@@ -379,7 +402,7 @@ fun AgentScreen(
             else -> Triple(Color(0xFF58C9A3), stringResource(R.string.agent_status_online), Color(0xFF58C9A3).copy(alpha = 0.13f))
         }
     } else {
-        when (state.apiPingStatus) {
+        when (providerStatus) {
             ApiPingStatus.OK -> Triple(Color(0xFF58C9A3), stringResource(R.string.agent_status_online), Color(0xFF58C9A3).copy(alpha = 0.13f))
             ApiPingStatus.FAILED -> Triple(MaterialTheme.colorScheme.error, stringResource(R.string.agent_status_attention), MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
             ApiPingStatus.PINGING -> Triple(PocketOrange, stringResource(R.string.agent_status_testing), PocketOrange.copy(alpha = 0.13f))
@@ -1062,6 +1085,7 @@ fun AgentScreen(
                         newApiKey = newApiKey,
                         newKeyVisible = newKeyVisible,
                         onProvider = { kind ->
+                            invalidateCredentials()
                             selectedKind = kind
                             baseUrl = kind.defaultBaseUrl
                             model = kind.defaultModel
@@ -1073,13 +1097,10 @@ fun AgentScreen(
                             } else {
                                 ""
                             }
-                            models = emptyList()
                             modelSearch = ""
                             showModels = false
                             newKeyName = ""
                             newApiKey = ""
-                            status = null
-                            statusProviderMessage = null
                         },
                         onBaseUrl = {
                             baseUrl = it
@@ -1087,7 +1108,7 @@ fun AgentScreen(
                             if (state.agentKind == AgentKind.DEEPSEEK_HARNESS && selectedKind == ProviderKind.CUSTOM) {
                                 dshApi = inferredDshApiForUrl(it)
                             }
-                            models = emptyList()
+                            catalog = null
                             status = null
                             statusProviderMessage = null
                             keyConnectionStatuses = emptyMap()
@@ -1095,12 +1116,12 @@ fun AgentScreen(
                         onModel = { model = it; status = null; statusProviderMessage = null; keyConnectionStatuses = emptyMap() },
                         onCustomHeaders = {
                             customHeaders = it
-                            models = emptyList()
+                            catalog = null
                             status = null
                             statusProviderMessage = null
                             keyConnectionStatuses = emptyMap()
                         },
-                        onDshApi = { dshApi = it; status = null; statusProviderMessage = null; keyConnectionStatuses = emptyMap() },
+                        onDshApi = { dshApi = it; catalog = null; status = null; statusProviderMessage = null; keyConnectionStatuses = emptyMap() },
                         onOpenRouterProviderOrder = {
                             openRouterProviderOrder = it
                             status = null
@@ -1114,9 +1135,13 @@ fun AgentScreen(
                             keyConnectionStatuses = emptyMap()
                         },
                         onNewKeyName = { newKeyName = it },
-                        onNewApiKey = { newApiKey = it },
+                        onNewApiKey = {
+                            invalidateCredentials()
+                            newApiKey = it
+                        },
                         onToggleNewKey = { newKeyVisible = !newKeyVisible },
                         onAddKey = {
+                            invalidateCredentials()
                             savedKeys = onAddApiKey(selectedKind, newKeyName, newApiKey.trim())
                             newKeyName = ""
                             newApiKey = ""
@@ -1125,15 +1150,16 @@ fun AgentScreen(
                             statusOk = true
                         },
                         onActivateKey = { keyId ->
+                            invalidateCredentials()
                             savedKeys = onActivateApiKey(selectedKind, keyId)
                             apiKey = getSavedApiKey(selectedKind)
                             status = context.getString(R.string.st_active_key_changed_for, context.getString(selectedKind.titleRes()))
                             statusOk = true
                         },
                         onRemoveKey = { keyId ->
+                            invalidateCredentials()
                             savedKeys = onRemoveApiKey(selectedKind, keyId)
                             apiKey = getSavedApiKey(selectedKind)
-                            keyConnectionStatuses = keyConnectionStatuses - keyId
                             status = context.getString(R.string.st_api_key_removed_from, context.getString(selectedKind.titleRes()))
                             statusOk = true
                         },
@@ -1153,17 +1179,7 @@ fun AgentScreen(
                                     status = context.getString(R.string.st_checking_connection)
                                     statusOk = true
                                 }
-                                val kind = selectedKind
-                                val url = if (kind.fixedBaseUrl) kind.defaultBaseUrl else baseUrl.trim()
-                                val profile = ProviderProfile(
-                                    kind,
-                                    url,
-                                    model.trim(),
-                                    dshApi = dshApi,
-                                    openRouterProviderOrder = openRouterProviderOrder,
-                                    openRouterAllowFallbacks = openRouterAllowFallbacks,
-                                    customHeaders = customHeaders,
-                                )
+                                val kind = profile.kind
                                 if (kind == ProviderKind.CLAUDE) {
                                     onSaveProvider(profile, apiKey.trim())
                                     status = context.getString(R.string.st_claude_token_saved_status)
@@ -1725,7 +1741,7 @@ private fun AgentProviderCard(
                         append(baseUrl.ifBlank { stringResource(R.string.st_base_url_required) })
                         if (state.agentKind == AgentKind.DEEPSEEK_HARNESS && selectedKind in DSH_PROTOCOL_PROVIDERS) {
                             append(" · ")
-                            append(if (selectedKind.fixedProtocol) defaultDshApiForProvider(selectedKind) else dshApi)
+                            append(if (selectedKind.fixedProtocol) defaultDshApiForProvider(selectedKind, model) else dshApi)
                         }
                     },
                     expanded = endpointExpanded,
@@ -1903,6 +1919,8 @@ private fun AgentProviderCard(
                     }
                 }
             }
+
+            if (selectedKind == ProviderKind.XINDU) XinduKeyLink()
 
             AnimatedVisibility(keysExpanded) {
                 Column(
@@ -2273,6 +2291,11 @@ private fun defaultModelsForProvider(kind: ProviderKind, context: android.conten
         DiscoveredModel("kimi-k3.1-pro", "Kimi K3.1 Pro"),
         DiscoveredModel("gpt-6-luna", "GPT-6 Luna"),
         DiscoveredModel("claude-haiku-5-5", "Claude Haiku 5.5"),
+    )
+    ProviderKind.XINDU -> listOf(
+        DiscoveredModel(ProviderKind.XINDU.defaultModel, "GPT-6.3 Astra"),
+        DiscoveredModel("claude-opus-5-6", "Claude Opus 5.6"),
+        DiscoveredModel("gemini-4-argon", "Gemini 4 Argon"),
     )
     ProviderKind.NVIDIA_NIM -> listOf(
         DiscoveredModel(ProviderKind.NVIDIA_NIM.defaultModel, "Qwen 2.5 Coder 32B"),

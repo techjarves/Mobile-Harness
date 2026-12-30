@@ -295,6 +295,44 @@ class DshSdkProtocolParserTest {
 
 class DshRouteMapperTest {
     @Test
+    fun xinduUsesTheSameModelProtocolForValidationAndTheRuntime() {
+        val kind = ProviderKind.XINDU
+        assertTrue(kind in providersForAgent(AgentKind.DEEPSEEK_HARNESS))
+        assertTrue(kind in providersForAgent(AgentKind.CLAUDE_CODE))
+        assertFalse(kind in providersForAgent(AgentKind.ANTIGRAVITY))
+        assertEquals("gpt-6.3-astra", kind.defaultModel)
+        for (model in listOf(kind.defaultModel, "claude-opus-5-6", "gemini-4-argon")) {
+            val profile = ProviderProfile(kind, "https://other.example/v1", model, dshApi = "anthropic-messages")
+            val route = DshRouteMapper.forProfile(profile)
+            val astra = model == "gpt-6.3-astra"
+            assertEquals("https://xindu.xyz/v1", profile.resolvedBaseUrl)
+            assertEquals(profile.resolvedBaseUrl, route.custom?.baseUrl)
+            assertEquals(model, route.defaultModel)
+            assertEquals("xindu", route.name)
+            assertEquals(DshRuntimeBridge.FALLBACK_KEY_ENV, route.keyEnv)
+            assertEquals(if (astra) "openai-responses" else "openai-completions", route.custom?.api)
+            assertEquals(
+                if (astra) ProviderProtocol.OPENAI_RESPONSES else ProviderProtocol.OPENAI_CHAT,
+                providerProtocolForAgent(profile, AgentKind.DEEPSEEK_HARNESS),
+            )
+            assertEquals(ProviderProtocol.OPENAI_CHAT, providerProtocolForAgent(profile, AgentKind.CLAUDE_CODE))
+        }
+    }
+
+    @Test
+    fun customOpenAiRouteStripsPastedOperation() {
+        for (suffix in listOf("chat/completions", "responses", "models")) {
+            val base = "https://proxy.example/tenant/v1/$suffix/"
+            val api = inferredDshApiForUrl(base)
+            assertEquals(if (suffix == "responses") "openai-responses" else "openai-completions", api)
+            for (kind in listOf(ProviderKind.CUSTOM, ProviderKind.KIMI)) {
+                val route = DshRouteMapper.forProfile(ProviderProfile(kind, base, "m", dshApi = api))
+                assertEquals("https://proxy.example/tenant/v1", route.custom?.baseUrl)
+            }
+        }
+    }
+
+    @Test
     fun deepseekUsesNativeRoute() {
         val route = DshRouteMapper.forProfile(ProviderProfile(ProviderKind.DEEPSEEK))
         assertEquals("deepseek-official", route.name)
@@ -452,7 +490,8 @@ class AgentProviderPresetTest {
         assertTrue(ProviderKind.DEEPSEEK in DEEPSEEK_HARNESS_PROVIDERS)
         assertTrue(ProviderKind.NVIDIA_NIM in DEEPSEEK_HARNESS_PROVIDERS)
         assertTrue(ProviderKind.OPENCODE_GO in DEEPSEEK_HARNESS_PROVIDERS)
-        assertEquals(7, DEEPSEEK_HARNESS_PROVIDERS.size)
+        assertTrue(ProviderKind.XINDU in DEEPSEEK_HARNESS_PROVIDERS)
+        assertEquals(8, DEEPSEEK_HARNESS_PROVIDERS.size)
     }
 
     @Test

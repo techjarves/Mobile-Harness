@@ -481,4 +481,6 @@
     <string name="diagnostics_inactive_stopped">Οι ανενεργές διεργασίες διακόπηκαν</string>
     <string name="diagnostics_cache_busy">Περιμένετε να ολοκληρωθούν οι ενεργές εργασίες πριν από την εκκαθάριση της εξόδου</string>
     <string name="diagnostics_cache_cleared">Η προσωρινή έξοδος περιβάλλοντος εκκαθαρίστηκε</string>
+    <string name="provider_subtitle_xindu">Χρησιμοποιήστε το κλειδί API του Xindu</string>
+    <string name="provider_get_xindu_key">Λήψη κλειδιού API Xindu</string>
 </resources>

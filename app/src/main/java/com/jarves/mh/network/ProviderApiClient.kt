@@ -2,7 +2,9 @@ package com.jarves.mh.network
 
 import android.content.Context
 import com.jarves.mh.R
+import com.jarves.mh.model.ProviderKind
 import com.jarves.mh.model.ProviderProtocol
+import com.jarves.mh.model.openAiApiRoot
 import com.jarves.mh.ui.AppStrings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,6 +48,10 @@ class ProviderApiClient(private val context: Context? = null) {
             return@withContext ModelDiscoveryResult.Failure(text(R.string.rt_api_enter_base_url, "Enter a base URL first."))
         }
 
+        if (apiKey.isBlank() && openAiApiRoot(baseUrl) == ProviderKind.XINDU.defaultBaseUrl) {
+            return@withContext ModelDiscoveryResult.Failure(text(R.string.st_discover_need_key, "Enter an API key first."))
+        }
+
         var authError = false
         var lastMessage = text(
             R.string.rt_api_no_model_list,
@@ -66,6 +72,7 @@ class ProviderApiClient(private val context: Context? = null) {
                 }
                 response.code in 200..299 -> {
                     val models = chatCapableModels(ModelResponseParser.parse(response.body), endpoint)
+                    if (models.isEmpty()) lastProviderMessage = providerErrorMessage(response.body)
                     if (models.isNotEmpty()) return@withContext ModelDiscoveryResult.Success(models, endpoint)
                     lastMessage = text(
                         R.string.rt_api_empty_model_list,
@@ -112,7 +119,9 @@ class ProviderApiClient(private val context: Context? = null) {
         openRouterAllowFallbacks: Boolean = true,
         customHeaders: Map<String, String> = emptyMap(),
     ): ConnectionValidation = withContext(Dispatchers.IO) {
-        if (baseUrl.isBlank() || model.isBlank()) {
+        if (baseUrl.isBlank() || model.isBlank() ||
+            (apiKey.isBlank() && openAiApiRoot(baseUrl) == ProviderKind.XINDU.defaultBaseUrl)
+        ) {
             return@withContext ConnectionValidation.Failure(text(R.string.rt_api_required_fields, "Base URL, model, and API key are required."))
         }
         val endpoint = messagesEndpoint(baseUrl, protocol)
@@ -122,7 +131,25 @@ class ProviderApiClient(private val context: Context? = null) {
         // though discovery and the endpoint itself were healthy.
         val response = request(endpoint, "POST", apiKey, body, protocol, readTimeoutMs = 45_000, customHeaders = customHeaders)
         when {
-            response.code in 200..299 -> ConnectionValidation.Success(text(R.string.rt_api_connection_verified, "Connection verified."))
+            response.code in 200..299 -> {
+                val reply = runCatching { JSONObject(response.body) }.getOrNull()
+                val resultField = when (protocol) {
+                    ProviderProtocol.OPENAI_CHAT -> "choices"
+                    ProviderProtocol.OPENAI_RESPONSES -> "output"
+                    else -> "content"
+                }
+                if (reply != null && reply.isNull("error") && reply.optString("status") != "failed" &&
+                    (reply.optJSONArray(resultField)?.length() ?: 0) > 0
+                ) {
+                    ConnectionValidation.Success(text(R.string.rt_api_connection_verified, "Connection verified."))
+                } else {
+                    ConnectionValidation.Failure(
+                        text(R.string.rt_api_review_settings, "Review the model, protocol, and endpoint settings."),
+                        providerErrorMessage(response.body),
+                        text(R.string.rt_api_label_provider_error, "Provider error"),
+                    )
+                }
+            }
             response.code == 401 || response.code == 403 -> ConnectionValidation.Failure(
                 text(R.string.rt_api_check_key, "Check this API key or select another saved key."),
                 providerErrorMessage(response.body),
@@ -234,7 +261,7 @@ class ProviderApiClient(private val context: Context? = null) {
         val withoutAnthropic = base.removeSuffix("/anthropic")
         val candidates = when (protocol) {
             ProviderProtocol.OPENROUTER -> listOf("$base/v1/models")
-            ProviderProtocol.OPENAI_CHAT, ProviderProtocol.OPENAI_RESPONSES -> listOf("$base/models")
+            ProviderProtocol.OPENAI_CHAT, ProviderProtocol.OPENAI_RESPONSES -> listOf("${openAiApiRoot(base)}/models")
             else -> listOf("$base/v1/models", "$base/models", "$withoutAnthropic/models", "$withoutAnthropic/v1/models")
         }
         return candidates.distinct()
@@ -244,8 +271,8 @@ class ProviderApiClient(private val context: Context? = null) {
         val base = baseUrl.trim().trimEnd('/')
         return when (protocol) {
             ProviderProtocol.OPENROUTER -> "$base/v1/messages"
-            ProviderProtocol.OPENAI_CHAT -> "$base/chat/completions"
-            ProviderProtocol.OPENAI_RESPONSES -> "$base/responses"
+            ProviderProtocol.OPENAI_CHAT -> "${openAiApiRoot(base)}/chat/completions"
+            ProviderProtocol.OPENAI_RESPONSES -> "${openAiApiRoot(base)}/responses"
             else -> if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages"
         }
     }
@@ -355,6 +382,7 @@ object ModelResponseParser {
             trimmed.startsWith("[") -> JSONArray(trimmed)
             else -> {
                 val root = JSONObject(trimmed)
+                if (!root.isNull("error")) return@runCatching emptyList<DiscoveredModel>()
                 root.optJSONArray("data") ?: root.optJSONArray("models") ?: JSONArray()
             }
         }
